@@ -1,0 +1,37 @@
+flowchart TB
+
+    %% ---- Main ----
+    Main([Main<br>Orchestrateur])
+
+    %% ---- Étape Bronze ----
+    subgraph Bronze["BRONZE"]
+        FB[FlightsBronze]
+        WB[WeatherBronze]
+        BA[BronzeAnalysis]
+    end
+
+    %% ---- Étape Silver ----
+    subgraph Silver["SILVER"]
+        CP[CleaningPlans]
+        WS[WeatherSlim]
+        SA[SilverAnalysis]
+    end
+
+    %% ---- Étape Gold ----
+    subgraph Gold["GOLD"]
+        FE[FlightsEnriched]
+        JT[BuildJT]
+        TB[TargetBatch]
+    end
+
+    %% ---- ML ----
+    subgraph ML["Machine Learning"]
+        FB2[FeatureBuilder]
+        MP[ModelingPipeline]
+    end
+
+    %% ---- Connexions depuis Main ----
+    Main --> Bronze
+    Main --> Silver
+    Main --> Gold
+    Main --> ML

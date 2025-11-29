@@ -1,0 +1,87 @@
+flowchart TB
+
+%% ===============================
+%% Haut : Orchestrateur
+%% ===============================
+    Main([Main<br><i>Orchestrateur du pipeline</i>])
+
+%% ===============================
+%% Étape BRONZE
+%% ===============================
+    subgraph Bronze["BRONZE"]
+        FB[FlightsBronze]
+        WB[WeatherBronze]
+        BA[BronzeAnalysis]
+    end
+
+%% ===============================
+%% Étape SILVER
+%% ===============================
+    subgraph Silver["SILVER"]
+        CP[CleaningPlans]
+        WS[WeatherSlim]
+        SA[SilverAnalysis]
+    end
+
+%% ===============================
+%% Étape GOLD
+%% ===============================
+    subgraph Gold["GOLD"]
+        FE[FlightsEnriched]
+        JT[BuildJT]
+        TB[TargetBatch]
+    end
+
+%% ===============================
+%% Étape ML
+%% ===============================
+    subgraph ML["Modélisation"]
+        FBld[FeatureBuilder]
+        MP[ModelingPipeline]
+    end
+
+%% ===============================
+%% Bas : Infrastructure I/O
+%% ===============================
+    Writers([Writers<br><i>Écriture Delta + mkdirSmart</i>])
+
+%% ===============================
+%% Relations : Main -> Étapes
+%% ===============================
+    Main --> FB
+    Main --> WB
+    Main --> BA
+
+    Main --> CP
+    Main --> WS
+    Main --> SA
+
+    Main --> FE
+    Main --> JT
+    Main --> TB
+
+    Main --> FBld
+    Main --> MP
+
+%% ===============================
+%% Relations internes pipeline
+%% ===============================
+    FB --> CP
+    WB --> WS
+    CP --> FE
+    WS --> FE
+    FE --> JT
+    JT --> TB
+    TB --> FBld
+    FBld --> MP
+
+%% ===============================
+%% Relations Writers (en dessous)
+%% ===============================
+    Writers -.-> FB
+    Writers -.-> WB
+    Writers -.-> CP
+    Writers -.-> WS
+    Writers -.-> FE
+    Writers -.-> JT
+    Writers -.-> TB

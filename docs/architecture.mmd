@@ -1,0 +1,224 @@
+classDiagram
+
+%% ======================================================================
+%% Main Package
+%% ======================================================================
+class Main {
+  +logger: Logger
+  +main(args: Array[String]): Unit
+  +runPipeline(cfg: AppConfig): Unit
+  +runBronze(spark: SparkSession, paths: IOPaths): Unit
+  +runSilver(spark: SparkSession, paths: IOPaths): Unit
+  +runGold(spark: SparkSession, paths: IOPaths, cfg: AppConfig): Unit
+  +runDiagnostics(spark: SparkSession, paths: IOPaths, cfg: AppConfig): Unit
+  +runModeling(spark: SparkSession, paths: IOPaths, cfg: AppConfig): Unit
+}
+
+%% ======================================================================
+%% Config Package
+%% ======================================================================
+class AppConfig {
+  +env: Environment
+  +deltaBase: Option[String]
+  +inFlightsDir: String
+  +inWeatherDir: String
+  +inMapping: String
+  +hInFlightsDir: String
+  +hInWeatherDir: String
+  +hInMapping: String
+  +analysisDir: String
+  +deltaBronzeBase: String
+  +deltaSilverBase: String
+  +deltaGoldBase: String
+  +hanalysisDir: String
+  +hDeltaBronzeBase: String
+  +hDeltaSilverBase: String
+  +hDeltaGoldBase: String
+  +monthsF: Seq[String]
+  +monthsW: Seq[String]
+  +missingnessThreshold: Double
+  +sparkMaster: String
+  +sparkAppName: String
+  +sparkSqlExtensions: String
+  +sparkSqlCatalog: String
+  +sparkConfs: Map[String, String]
+  +stage: String
+  +ds: Option[String]
+  +th: Option[Int]
+  +originHours: Option[Int]
+  +destHours: Option[Int]
+  +tag: Option[String]
+}
+
+class AppConfig_Object {
+  +logger: Logger
+  +load(): AppConfig
+  +logConfig(cfg: AppConfig): Unit
+}
+
+class Environment {
+<<interface>>
+}
+
+class EnvLocal
+class EnvHadoop
+
+Environment <|-- EnvLocal
+Environment <|-- EnvHadoop
+
+%% ======================================================================
+%% IOPaths + PathResolver
+%% ======================================================================
+class IOPaths {
+  +flightsInputs: Seq[String]
+  +weatherInputs: Seq[String]
+  +mapping: String
+  +analysisDir: String
+  +bronzeFlights: String
+  +bronzeWeather: String
+  +silverFlights: String
+  +silverWeatherFiltered: String
+  +goldJT: String
+}
+
+class PathResolver {
+  +resolve(cfg: AppConfig): IOPaths
+}
+
+Main --> AppConfig
+Main --> IOPaths
+Main --> PathResolver
+
+PathResolver --> AppConfig
+
+%% ======================================================================
+%% IO Package
+%% ======================================================================
+class Readers {
+  +exists(path: String): Boolean
+  +readCsv(): DataFrame
+  +readTxt(): DataFrame
+  +readDelta(): DataFrame
+}
+
+class Writers {
+  +writeDelta(df, path): Unit
+  +mkdirSmart(path): Unit
+}
+
+class Schemas {
+  +flightsSelected: Array[String]
+  +weatherColumns: Array[String]
+}
+
+%% ======================================================================
+%% Bronze Layer
+%% ======================================================================
+class FlightsBronze {
+  +readAndEnrich(): DataFrame
+}
+
+class WeatherBronze {
+  +readAndEnrich(): DataFrame
+}
+
+FlightsBronze --> Readers
+FlightsBronze --> Schemas
+WeatherBronze --> Readers
+
+%% ======================================================================
+%% Silver Layer
+%% ======================================================================
+class CleaningPlans {
+  +cleanFlights(): DataFrame
+}
+
+class WeatherSlim {
+  +enrichWithUTC(): DataFrame
+}
+
+%% ======================================================================
+%% Join Layer
+%% ======================================================================
+class BuildJT {
+  +buildJT(): DataFrame
+}
+
+class FlightsEnriched {
+  +build(): DataFrame
+}
+
+%% ======================================================================
+%% Targets Layer
+%% ======================================================================
+class TargetBatch {
+  +buildKeysForThresholds(): DataFrame
+  +materializeAll(): DataFrame
+}
+
+class TargetBuilder {
+  +buildKeysOnly(): Map[String, DataFrame]
+}
+
+%% ======================================================================
+%% ML Layer
+%% ======================================================================
+class ExperimentConfig {
+  +ds: String
+  +th: Int
+}
+
+class FeatureBuilder {
+  +prepareDataset(): (DataFrame, DataFrame, Seq[String])
+}
+
+class FeatureConfig {
+  +labelCol: String
+  +testFraction: Double
+  +seed: Long
+}
+
+class ModelingPipeline {
+  +trainAndEvaluate(): Unit
+}
+
+%% ======================================================================
+%% Analysis Layer
+%% ======================================================================
+class BronzeAnalysis
+class SilverAnalysis
+class TargetsInspection
+class WeatherFeatureDiagnostics
+
+%% ======================================================================
+%% Util Package
+%% ======================================================================
+class DFUtils
+class SparkSchemaUtils
+class Logging
+
+%% ======================================================================
+%% Relationships
+%% ======================================================================
+
+Main --> FlightsBronze
+Main --> WeatherBronze
+Main --> CleaningPlans
+Main --> WeatherSlim
+Main --> BuildJT
+Main --> FlightsEnriched
+Main --> TargetBatch
+Main --> FeatureBuilder
+Main --> ModelingPipeline
+Main --> BronzeAnalysis
+Main --> SilverAnalysis
+Main --> TargetsInspection
+Main --> WeatherFeatureDiagnostics
+Main --> Readers
+Main --> Writers
+
+FeatureBuilder --> FeatureConfig
+ModelingPipeline --> ExperimentConfig
+TargetBatch --> TargetBuilder
+TargetBatch --> SparkSchemaUtils
+FlightsEnriched --> DFUtils
