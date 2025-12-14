@@ -1,9 +1,8 @@
-// com/emiasd/flight/join/BuildJT.scala
 package com.emiasd.flight.join
 
+import org.apache.spark.sql.DataFrame
 import org.apache.spark.sql.expressions.Window
 import org.apache.spark.sql.functions._
-import org.apache.spark.sql.{Column, DataFrame}
 import org.apache.spark.storage.StorageLevel
 
 import java.sql.Timestamp
@@ -37,7 +36,8 @@ object BuildJT {
       .withColumn("rn", row_number().over(w))
       .filter(col("rn") === 1 && col("abs_diff_sec") <= lit(tolSeconds))
       .drop("rn", "abs_diff_sec")
-      // Layout optimisé pour les joins suivants
+      // Layout optimisé pour faciliter le stockage et la lecture future
+      // Note : Le sortWithinPartitions est utile pour la compression Parquet/Disk
       .repartition(col("airport_id"))
       .sortWithinPartitions(col("airport_id"), col("obs_hour"))
       .persist(StorageLevel.MEMORY_AND_DISK)
@@ -47,7 +47,7 @@ object BuildJT {
 
   // ============================================================
   // 2) Attache une timeline météo horaire (13 points) à un DF de vols
-  //    -> produit Wo ou Wd sous forme d'array<struct>
+  //    OPTIMISATION CLES : "Skinny DataFrame" + "Broadcast Join"
   // ============================================================
   private def attachWeatherTimeline(
     fBase: DataFrame,
@@ -59,9 +59,24 @@ object BuildJT {
 
     val targetsColName = s"${prefix}_target_hours"
     val targetColName  = s"${prefix}_target_hour"
+    val pointCol       = s"${prefix}_point"
+    val outCol         = if (prefix == "o") "Wo" else "Wd"
 
-    // Grille de 13 heures : [ts_hour - 12h, ..., ts_hour]
-    val fWithGrid = fBase
+    // ---------------------------------------------------------
+    // A. SKINNY DATAFRAME : Optimisation Mémoire
+    // On ne garde que la clé unique et les colonnes de jointure.
+    // Cela évite de dupliquer les ~50 colonnes du vol x13 fois en RAM.
+    // ---------------------------------------------------------
+    val skinnyF = fBase.select(
+      col("flight_key"),  // Clé unique indispensable pour la re-jointure
+      col(airportColInF), // ID aéroport pour la jointure météo
+      col(tsColInF)       // Timestamp pour calculer la grille
+    )
+
+    // ---------------------------------------------------------
+    // B. EXPLOSION : Création de la grille temporelle (x13 lignes)
+    // ---------------------------------------------------------
+    val fWithGrid = skinnyF
       .withColumn(
         targetsColName,
         sequence(
@@ -73,60 +88,62 @@ object BuildJT {
       .withColumn(targetColName, explode(col(targetsColName)))
       .drop(targetsColName)
 
-    // On alias les deux côtés pour éviter toute ambiguïté (year, month, etc.)
+    // ---------------------------------------------------------
+    // C. BROADCAST JOIN : Élimination du Shuffle sur les Vols
+    // On force 'wxHourly' (petite table) à être diffusée sur tous les nœuds.
+    // Les données de vols (lourdes) restent sur place -> Pas de saturation réseau.
+    // ---------------------------------------------------------
     val fAliased  = fWithGrid.alias("f")
     val wxAliased = wxHourly.alias("w")
 
-    // Join en égalité (beaucoup plus léger que BETWEEN + Window)
     val joined = fAliased.join(
-      wxAliased,
+      broadcast(wxAliased), // Force le Map-Side Join
       col(s"f.$airportColInF") === col("w.airport_id") &&
         col(s"f.$targetColName") === col("w.obs_hour"),
       "left"
     )
 
-    val pointCol = s"${prefix}_point"
+    // ---------------------------------------------------------
+    // D. AGGRÉGATION LÉGÈRE
+    // On construit la structure météo et on groupe par clé unique.
+    // Comme flight_key est unique, chaque groupe fait exactement 13 lignes.
+    // -> Zéro Data Skew -> Zéro OOM.
+    // ---------------------------------------------------------
+    val weatherStruct = struct(
+      col(s"f.$targetColName").as(s"${prefix}_ts"),
+      col("w.SkyCondition").as(s"${prefix}_sky"),
+      col("w.WeatherType").as(s"${prefix}_wxType"),
+      col("w.Visibility").cast("double").as(s"${prefix}_vis"),
+      col("w.TempC").cast("double").as(s"${prefix}_tempC"),
+      col("w.DewPointC").cast("double").as(s"${prefix}_dewC"),
+      col("w.RelativeHumidity").cast("double").as(s"${prefix}_rh"),
+      col("w.WindSpeedKt").cast("double").as(s"${prefix}_windKt"),
+      col("w.WindDirection").cast("double").as(s"${prefix}_windDir"),
+      col("w.Altimeter").cast("double").as(s"${prefix}_altim"),
+      col("w.SeaLevelPressure").cast("double").as(s"${prefix}_slp"),
+      col("w.StationPressure").cast("double").as(s"${prefix}_stnp"),
+      col("w.HourlyPrecip").cast("double").as(s"${prefix}_precip")
+    ).as(pointCol)
 
-    // Colonnes de base du vol (sans suffixe, on ne garde que celles de fBase)
-    val baseCols: Seq[Column] =
-      fBase.columns.map(c => col(s"f.$c").as(c))
-
-    // On construit un "point" météo pour chaque (vol, heure cible)
-    val withPoint = joined.select(
-      (baseCols :+
-        struct(
-          col(s"f.$targetColName").as(s"${prefix}_ts"),
-          col("w.SkyCondition").as(s"${prefix}_sky"),
-          col("w.WeatherType").as(s"${prefix}_wxType"),
-          col("w.Visibility").cast("double").as(s"${prefix}_vis"),
-          col("w.TempC").cast("double").as(s"${prefix}_tempC"),
-          col("w.DewPointC").cast("double").as(s"${prefix}_dewC"),
-          col("w.RelativeHumidity").cast("double").as(s"${prefix}_rh"),
-          col("w.WindSpeedKt").cast("double").as(s"${prefix}_windKt"),
-          col("w.WindDirection").cast("double").as(s"${prefix}_windDir"),
-          col("w.Altimeter").cast("double").as(s"${prefix}_altim"),
-          col("w.SeaLevelPressure").cast("double").as(s"${prefix}_slp"),
-          col("w.StationPressure").cast("double").as(s"${prefix}_stnp"),
-          col("w.HourlyPrecip").cast("double").as(s"${prefix}_precip")
-        ).as(pointCol)): _*
-    )
-
-    // Recomposition de l'array : (ts, ts-1h, ..., ts-12h)
-    val outCol = if (prefix == "o") "Wo" else "Wd"
-
-    withPoint
-      .groupBy(fBase.columns.map(col): _*)
+    val groupedVectors = joined
+      .select(col("f.flight_key"), weatherStruct)
+      .groupBy("flight_key") // GroupBy sur String unique = Très rapide
       .agg(
         sort_array(
           collect_list(col(pointCol)),
-          asc = false // ts, ts-1h, ..., ts-12h
+          asc = false // Ordre décroissant: ts, ts-1h, ..., ts-12h
         ).as(outCol)
       )
+
+    // ---------------------------------------------------------
+    // E. RE-JOIN FINAL
+    // On rattache le vecteur météo calculé au vol complet d'origine.
+    // ---------------------------------------------------------
+    fBase.join(groupedVectors, "flight_key")
   }
 
   // ============================================================
   // 3) buildJT : façade simple (utilisée par JM)
-  //    -> conserve la signature existante
   // ============================================================
   def buildJT(
     flightsEnriched: DataFrame,
@@ -140,7 +157,7 @@ object BuildJT {
 
   // ============================================================
   // 4) buildJTBase : pipeline commun vols/météo SANS seuil
-  //    Version JM + pruning temporel ADR
+  //    Version optimisée sans shuffle inutile avant les joins
   // ============================================================
   def buildJTBase(
     flightsEnriched: DataFrame,
@@ -160,6 +177,7 @@ object BuildJT {
         col("arr_ts_utc") + expr("INTERVAL 12 HOURS")
       )
 
+    // Calcul des bornes globales pour filtrer la météo (Action au Driver)
     val boundsOpt = fWithBounds
       .agg(
         min(col("dep_minus_12h")).as("min_ts"),
@@ -197,20 +215,19 @@ object BuildJT {
         col("month")
       )
 
-    // 4.2 Pruning temporel de la météo (optim ADR conservée)
+    // 4.2 Pruning temporel de la météo
     val weatherPruned = boundsOpt.map { case (minTs, maxTs) =>
       weatherSlim.filter(col("obs_utc").between(lit(minTs), lit(maxTs)))
     }
       .getOrElse(weatherSlim)
 
-    // 4.3 Pré-agrégation météo compacte (algo JM)
+    // 4.3 Pré-agrégation météo compacte
     val wxHourly = buildWeatherPerHour(weatherPruned, toleranceMin)
 
     // 4.4 Origine : Wo
-    val fForO = f.repartition(col("origin_airport_id"))
-
+    // NOTE: On a supprimé le .repartition(origin_airport_id) car inutile avec Broadcast Join
     val withWo = attachWeatherTimeline(
-      fForO,
+      f, // On passe f directement sans shuffle préalable
       wxHourly,
       airportColInF = "origin_airport_id",
       tsColInF = "dep_ts_utc",
@@ -218,10 +235,9 @@ object BuildJT {
     )
 
     // 4.5 Destination : Wd
-    val fForD = withWo.repartition(col("dest_airport_id"))
-
+    // NOTE: Idem, pas de repartition
     val withWd = attachWeatherTimeline(
-      fForD,
+      withWo,
       wxHourly,
       airportColInF = "dest_airport_id",
       tsColInF = "arr_ts_utc",
@@ -236,7 +252,6 @@ object BuildJT {
 
   // ============================================================
   // 5) attachLabel : applique le seuil de retard + struct F
-  //    Signature et schéma identiques à ta version ADR actuelle
   // ============================================================
   def attachLabel(jtBase: DataFrame, thMinutes: Int): DataFrame = {
     val withC = jtBase.withColumn(
