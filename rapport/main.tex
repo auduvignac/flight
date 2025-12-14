@@ -1,0 +1,2418 @@
+% !TeX program = pdflatex
+\documentclass[manuscript,authoryear]{acmart}
+
+% --- Configuration ACM de base ---
+\settopmatter{printacmref=true} 
+\setcopyright{none}
+\acmDOI{} 
+\acmISBN{} 
+\acmConference[]{}{}{}
+\pagestyle{plain}
+\usepackage{placeins}
+
+% --- Langue et Encodage ---
+\usepackage[french]{babel}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\frenchspacing
+
+% --- Libellés standard (Traduction des titres Tableau/Figure/Référence) ---
+\renewcommand{\refname}{Références}
+\renewcommand{\tablename}{Tableau}
+\renewcommand{\figurename}{Figure}
+
+% --- Packages nécessaires ---
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{multirow}
+\usepackage{subcaption}
+\usepackage{pgffor}
+
+\usepackage{listings}
+\usepackage{xcolor}
+
+% === Algorithmes ===
+\usepackage{adjustbox}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\floatname{algorithm}{Algorithme}
+\renewcommand{\algorithmicrequire}{\textbf{Entrées :}}
+\renewcommand{\algorithmicensure}{\textbf{Sorties :}}
+\renewcommand{\algorithmicfor}{\textbf{Pour}}
+\renewcommand{\algorithmicforall}{\textbf{Pour tout}}
+\renewcommand{\algorithmicwhile}{\textbf{Tant que}}
+\renewcommand{\algorithmicdo}{\textbf{faire}}
+\renewcommand{\algorithmicif}{\textbf{Si}}
+\renewcommand{\algorithmicthen}{\textbf{alors}}
+\renewcommand{\algorithmicelse}{\textbf{sinon}}
+\renewcommand{\algorithmicreturn}{\textbf{Retourner}}
+\renewcommand{\algorithmicend}{\textbf{Fin}}
+
+% --- Configuration Listings pour Scala ---
+\lstset{
+    language=Scala, % Définit la syntaxe Scala
+    basicstyle=\ttfamily\small, % Police et taille du texte (monospace)
+	extendedchars=true,
+    inputencoding=utf8,
+    keywordstyle=\color{blue}\bfseries, % Mots-clés en bleu et gras
+    identifierstyle=\color{black}, % Identificateurs standards en noir
+    commentstyle=\color{gray}\itshape, % Commentaires en gris et italique
+    stringstyle=\color{red}, % Chaînes de caractères en rouge
+    showstringspaces=false,
+    columns=fullflexible, % Ajuste les colonnes
+    numbers=left, % Numérotation des lignes à gauche
+    numberstyle=\tiny\color{gray}, % Style de la numérotation
+    breaklines=true, % Coupe les lignes trop longues
+    frame=single, % Encadre le bloc de code
+    framesep=5pt, % Marge intérieure
+    tabsize=2, % Taille de la tabulation
+    captionpos=b, % Position de la légende (bottom)
+    escapechar=|,
+  	literate=
+    {é}{{\'e}}1
+    {è}{{\`e}}1
+    {ê}{{\^e}}1
+    {ë}{{\"e}}1
+    {É}{{\'E}}1
+    {à}{{\`a}}1
+    {â}{{\^a}}1
+    {ä}{{\"a}}1
+    {À}{{\`A}}1
+    {ù}{{\`u}}1
+    {û}{{\^u}}1
+    {ç}{{\c{c}}}1
+    {Ç}{{\c{C}}}1
+    {ô}{{\^o}}1
+    {ö}{{\"o}}1
+    {î}{{\^i}}1
+    {ï}{{\"i}}1
+}
+
+\lstdefinestyle{sparklog}{
+    basicstyle=\ttfamily\small,
+    frame=single,
+    columns=fullflexible,
+    breaklines=true,
+    showstringspaces=false
+}
+
+
+\renewcommand{\lstlistingname}{Code source}
+\renewcommand{\lstlistlistingname}{Liste des codes sources}
+
+% --- Métadonnées de l'article ---
+\title{Prédiction des retards aériens à partir des données météo}
+\subtitle{Application distribuée sous Apache Spark}
+
+\author{Aurélien Duvignac-Rosa}
+\email{aurelienduvignac@hotmail.fr}
+\author{Jean-Marc Fauvel}
+\email{jeanmarcfauvel11@gmail.com}
+\author{Edoardo Piciucchi}
+\email{edoardo.piciucchi@gmail.com}
+
+\keywords{retards aériens, prévision, Spark, données météo, apprentissage automatique, \textit{Random Forest}}
+
+% Note : Le \begin{document}, l'abstract, et les commandes de 
+% bibliographie (\bibliographystyle et \bibliography) doivent suivre.
+
+
+\begin{document}
+
+\begin{abstract}
+Ce travail vise à prédire les retards des vols commerciaux en combinant données opérationnelles et météorologiques au moyen d'une jointure spatio-temporelle inspirée de \cite{belcastro2016flightdelays}. Chaque vol est enrichi par les conditions atmosphériques observées aux aéroports d'origine et de destination selon différents horizons temporels, au sein d'une architecture en médaillon implémentée avec Apache Spark pour traiter efficacement deux années de données non continues.
+
+Les résultats obtenus sur l'ensemble du \textit{dataset} montrent des performances élevées (AUC $\geq$ 0.87, AUC PR $\approx$ 0.89) et soulignent le rôle majeur des variables structurelles ainsi que l'importance croissante des variables météorologiques lorsqu'un historique étendu est utilisé. Les seuils intermédiaires (30 à 60 minutes) et les fenêtres d'observation de 5 à 7 heures offrent le meilleur compromis entre stabilité et pouvoir discriminant. Ces conclusions valident la pertinence de l'intégration spatio-temporelle dans un environnement distribué et démontrent la capacité de Spark à supporter des pipelines d'apprentissage à grande échelle pour la prédiction des retards aériens.
+
+Afin d'assurer la reproductibilité, l'isolement et la portabilité de ces expérimentations, l'ensemble de la \textit{pipeline} a été entièrement \textbf{dockerisé} et déployé au sein d'un \textbf{cluster Spark autonome} construit à partir d'une image personnalisée. Une chaîne d'intégration continue \textit{GitHub Actions} orchestre automatiquement la construction du JAR Scala, la génération et la publication de l'image Docker, ainsi que l'exécution distribuée des différentes étapes de la  \textit{pipeline} (\textit{Bronze}, \textit{Silver}, \textit{Gold} et \textit{Machine Learning}). Cette infrastructure garantit une exécution déterministe des expériences, facilite la scalabilité des analyses et permet de paralléliser efficacement les études paramétriques sur un mois et fourni des résultats déterministes à mettre en comparaison avec les évolutions des développements pour garantir l'absence de régression\footnote{Ensemble du code et pipelines CI/CD disponibles à l'adresse : \url{https://github.com/auduvignac/flight}}.
+\end{abstract}
+
+\maketitle
+
+\newpage
+
+\tableofcontents
+
+\newpage
+
+\listoffigures
+
+\newpage
+
+\section{Introduction et objectifs du projet}
+
+Le transport aérien est un domaine fortement dépendant des conditions météorologiques. Les retards de vol constituent un enjeu économique majeur pour les compagnies, les aéroports, les passagers et les autorités de régulation. L'objectif de ce projet est de construire, sur la base de données publiques américaines (vols, météo, aéroports), un pipeline complet allant de l'ingestion brute à la mise à disposition de jeux de données prêts pour la modélisation, puis à l'entraînement d'un modèle de Machine Learning supervisé pour prédire les retards.
+Le travail s'inscrit dans la continuité de l'article \cite{belcastro2016flightdelays}, qui propose un pipeline \textit{MapReduce} afin d'enrichir les données d'apprentissage de données météorologiques et d'améliorer, ainsi, la qualité de prédiction d'un modèle de classification \textit{Random Forest}.
+
+Ici, l'ambition est double :
+
+\begin{itemize}
+\item Reproduire et adapter la logique métier proposée par l'article dans un environnement moderne basé sur \textit{Apache Spark} et \textit{Scala} ;
+\item Concevoir une architecture de pipeline modulaire (Bronze / Silver / Gold) permettant à la fois l'exploration des données, la reproductibilité des traitements et l'exécution d'expérimentations à grande échelle sur la base d'un \textit{Random Forest} de classification ;
+\end{itemize}
+Ce mémoire présente l'architecture globale, l'architecture des principales composantes (en particulier la jointure spatio-temporelle BuildJT et la construction des \textit{targets} par TargetBuilder / TargetBatch), la définition des \textit{features}, les scénarios expérimentaux, ainsi qu'une analyse quantitative des performances obtenues sur un échantillon de plusieurs millions de vols.
+
+\newpage
+
+\section{Données sources et cadre fonctionnel}
+
+Le projet repose sur trois grandes familles de données, toutes issues de sources publiques américaines.
+\begin{itemize}
+\item Données de vols : issues du \textit{Bureau of Transportation Statistics} (BTS), elles contiennent pour chaque vol des informations telles que l'identifiant de la compagnie (\textit{carrier}), le numéro de vol, les aéroports d'origine et de destination, la date:heure de départ officielle (enregistré dans le système de réservation), le temps de vol ainsi que des informations sur les retards et leur décomposition (retard total, retard dû à la météo, au contrôle aérien) ;
+\item Données météorologiques : elles proviennent des fichiers horaires de type QCLCD (\textit{Quality Controlled Local Climatological Data}) ou METAR horodatés, associés à des stations météo identifiées par un WBAN (\textit{Weather-Bureau-Army-Navy}). Ces données incluent notamment la température, l'humidité relative, la visibilité, la vitesse et la direction du vent, la pression, le cumul de précipitations et des codes catégoriels décrivant les types de phénomènes (pluie, neige, orage, brouillard, etc.) ;
+\item Fichier de correspondance (\textit{Mapping}) aéroport-station : Ce fichier établit la relation entre chaque aéroport et les stations météorologiques associées, ainsi que le fuseau horaire dans lequel se trouve la station météo
+\end{itemize}
+
+Sur le plan fonctionnel, le projet vise à produire des prédictions binaires de retard supérieur à un seuil « th » (\textit{threshold}) (par exemple 60 minutes) au moment de la planification ou du départ du vol. Les jeux de données D1, D2, D3, D4 introduits dans \cite{belcastro2016flightdelays} pour l'entraînement du modèle de classification, permettent de raffiner la notion de « vrai positif » en fonction de la contribution de la météo : D1 est très restrictif (retards fortement imputables à la météo), D4 beaucoup plus large (tous les vols en retard au-delà de th minutes).
+
+L'implémentation Scala/Spark reproduit cette logique en calculant, pour chaque vol, une variable « C » (retard brut) et une variable « is\_pos » indiquant l'appartenance au jeu de données cible ($\text{D}_{i} \; \forall i \in [1;4]$) 
+
+\section{Architecture de la \textit{pipeline} Spark : Bronze, Silver, Gold}
+
+Dans un \textit{pipeline} de traitement de données en \textit{big data}, l'architecture en couches Bronze, Silver et Gold est largement adoptée pour structurer et améliorer progressivement la qualité des données et organiser de façon logique les données dans un \textit{lakehouse}. La couche Bronze correspond à l'ingestion et au stockage des données brutes, telles qu'elles sont reçues des systèmes sources, sans transformation ni nettoyage. Cette couche agit comme un historique immuable et garantit la traçabilité et la relecture possible des données. La couche Silver sert à nettoyer, valider, dédupliquer et standardiser les données issues de la couche Bronze afin d'obtenir une vue cohérente, fiable et unifiée, adaptée à l'analyse et aux besoins opérationnels. Enfin, la couche Gold propose des données hautement raffinées, agrégées et optimisées pour des cas d'usage métier spécifiques, tels que le \textit{reporting}, la business intelligence ou le \textit{machine learning}. Cette organisation progressive permet de concilier agilité, qualité et performance dans la gestion des données volumineuses et hétérogènes, et favorise une utilisation efficace par les différents acteurs de l'entreprise (\cite{databricks2025medaillon}, \cite{databricks2025architecture} \cite{microsoft2025medaillon}, \cite{lee2024deltalake}).
+
+\newpage
+
+La figure \ref{fig:architecture en medaillon} présente la manière dont s'orchestre les étapes associées à l'architecture en médaillon. Dans l'implémentation proposée, les données d'entrées se limitent au jeu de données et les sorties portent exclusivement sur les composants pour l'entraînement, le déploiement et l'exécution de modèles et la visualisation et agrégation des données pour la prise de décision.
+
+\begin{figure}[!h]
+\centering
+\includegraphics[scale=0.5]{figures/medaillon_architecture}
+\caption{Schéma d'une architecture en médaillon (issu de \citep[p. 201]{lee2024deltalake}).}
+\label{fig:architecture en medaillon}
+\end{figure}
+
+Ainsi, l'implémentation suit architecture en trois couches, adaptée aux contraintes de volume et de qualité des données :
+\begin{itemize}
+\item Bronze : ingestion et normalisation minimale des données brutes (vols et météo), avec conservation maximale de l'information et schémas proches des sources ;
+\item Silver : nettoyage, filtrage et harmonisation des tables (suppression des lignes invalide, corrections ponctuelles, ajout de colonnes dérivées simples) ; la météo est enrichie avec une notion normalisée de temps en UTC ;
+\item Gold : construction d'une grande table de jointure spatio-temporelle (\textit{Joint Table}, ou JT) qui associe à chaque vol un ensemble d'observations météo autour de l'aéroport de départ (Wo) et de l'aéroport d'arrivée (Wd). C'est cette table JT qui sert ensuite de base à la construction des jeux de cibles et des jeux de \textit{features}.
+\end{itemize}
+
+\newpage
+
+\section{Conception et architecture de l'implémentation}
+
+\subsection{Diagramme de classe simplifié}
+
+Le diagramme présenté à la figure \ref{fig:uml_classes_simplifie} illustre une version simplifiée de l'architecture de classes du \textit{pipeline} de traitement.
+Seules les composantes essentielles ont été conservées, de manière à représenter les différentes phases fonctionnelles du flux de données tout en maintenant une lisibilité optimale.
+
+La classe \texttt{Main} a le rôle d'orchestrateur général. Elle coordonne les différentes étapes du processus : ingestion et enrichissement des données (couche \textit{Bronze}), nettoyage et harmonisation temporelle (couche \textit{Silver}), construction de la table de jointure (\textit{Join}), génération des jeux d'apprentissage (\textit{Gold}), préparation des caractéristiques et entraînement des modèles (\textit{Machine Learning}), ainsi que les modules d'analyse.
+
+Ce diagramme offre ainsi une vue d'ensemble concise du cheminement des données au sein de la \textit{pipeline}, depuis leur ingestion jusqu'aux étapes finales de modélisation et d'analyse.
+
+\begin{figure}[!h]
+    \centering
+    \includegraphics[width=\textwidth]{figures/classes_architecture_simplifie}
+    \caption{Diagramme UML simplifié de l'architecture des classes du \textit{pipeline} de traitement.}
+    \label{fig:uml_classes_simplifie}
+\end{figure}
+
+Pour compléter la figure \ref{fig:uml_classes_simplifie}, le diagramme \ref{fig:uml_pipeline_simplifie} présente l'orchestration du \textit{pipeline} de traitement développé pour la prédiction des retards de vols. Il met en évidence la structuration en couches du système, ainsi que le rôle central de l'orchestrateur et des composants de gestion des entrées/sorties.
+
+
+\subsection{Présentation de l'implémentation de l'architecture en médaillon}
+
+Comme évoqué, l'ensemble du \textit{pipeline} est piloté par la classe \texttt{Main}, positionnée au sommet du diagramme \ref{fig:uml_pipeline_simplifie}. Cette classe agit comme un orchestrateur : elle déclenche successivement les différentes étapes du flux de transformation des données et coordonne l'enchaînement des traitements.
+
+\subsubsection{Couche \textit{Bronze} : ingestion et pré-traitements initiaux}
+
+La première phase de la \textit{pipeline}, représentée par le bloc \textit{Bronze}, regroupe les modules en charge :
+
+\begin{itemize}
+\item de l'ingestion et de l'enrichissement des données de vols  : \texttt{FlightsBronze} (typage, création de l'heure d'arrivée en UTC) ;
+\item de l'ingestion et du pré-traitement des observations météorologiques : \texttt{WeatherBronze} (typage, normalisation du \textit{timestamp}) ;
+\item et de la génération d'analyses de contrôle qualité initiales : \texttt{BronzeAnalysis}.
+\end{itemize}
+
+Cette couche vise à uniformiser les données brutes et à les rendre exploitables pour les étapes ultérieures. Elle constitue le point d'entrée de la \textit{pipeline} de transformation.
+
+\subsubsection{Couche \textit{Silver} : nettoyage et harmonisation des données}
+
+La couche \textit{Silver} centralise les opérations de nettoyage et d'harmonisation temporelle :
+
+\begin{itemize}
+\item \texttt{CleaningPlans} applique les règles de nettoyage sur les données de vols  (filtre des vols déroutés ou annulés, création de \textit{NAS\_Weather\_Delay}, etc.);
+\item \texttt{WeatherSlim} réalise l'enrichissement temporel simplifié des données météo (conversion UTC, sélection des colonnes utiles, filtre des balises associée aux aéroports connus de notre base) ;
+\item \texttt{SilverAnalysis} exécute des analyses qualité sur les données Silver.
+\end{itemize}
+
+Cette étape constitue une zone intermédiaire dans laquelle les données sont considérées comme prêtes pour les traitements de haut niveau.
+
+\subsubsection{Couche \textit{Gold} : enrichissement avancé et génération des jeux cibles}
+
+Le bloc \textit{Gold} regroupe les opérations clés permettant de produire les jeux de données prêts pour l'apprentissage :
+
+\begin{itemize}
+\item \texttt{FlightsEnriched} apporte un enrichissement structuré aux vols (normalisation, calculs temporels, dérivations) ;
+\item \texttt{BuildJT} réalise la jointure spatio-temporelle entre vols et observations météo ;
+\item \texttt{TargetBatch} génère les jeux cibles équilibrés (D1 à D4) pour chacun des seuils de retard envisagés.
+\end{itemize}
+
+Cette couche synthétise les informations des niveaux précédents et produit les tables nécessaires à la modélisation.
+
+\subsubsection{Couche ML : préparation des \textit{features} et modélisation}
+
+La dernière couche, Modélisation, regroupe :
+
+\begin{itemize}
+\item \texttt{FeatureBuilder}, chargé de la préparation des \textit{features} (sélection, assemblage des colonnes, split entraînement/test) ;
+\item \texttt{ModelingPipeline}, qui prend en charge l'apprentissage, l'évaluation et la sauvegarde des modèles.
+\end{itemize}
+
+Cette étape constitue l'aboutissement de la \textit{pipeline} et produit les modèles de prédiction ainsi que leurs métriques d'évaluation.
+
+\subsubsection{Infrastructure d'entrée/sortie : gestion robuste des écritures}
+
+En partie inférieure du diagramme figure le composant transversal \texttt{Writers}, responsable :
+
+\begin{itemize}
+\item de la création robuste des répertoires sur tous types de systèmes de fichiers (HDFS, Ceph, S3, local) grâce à \texttt{mkdirSmart} ;
+\item et de l'écriture des tables Delta via \texttt{writeDelta}.
+\end{itemize}
+
+Bien que ce composant soit utilisé uniquement par les méthodes du module \texttt{Main}, sa position inférieure reflète son rôle d'infrastructure commune, indispensable au fonctionnement de toutes les couches.
+
+\subsubsection{Relations et flux logique}
+
+Les relations présentées montrent :
+
+\begin{itemize}
+\item les appels directs effectués par l'orchestrateur (\texttt{Main}) vers chaque module de la \textit{pipeline} ;
+\item les dépendances logiques entre les couches : les données évoluent selon les étapes : Bronze $\rightarrow$ Silver $\rightarrow $ Gold $\rightarrow$ ML ;
+\item l'utilisation transversale de \texttt{Writers} par toutes les étapes qui produisent des tables Delta.
+\end{itemize}
+
+Cette représentation offre une vue synthétique, hiérarchisée et lisible de l'ensemble des traitements réalisés.
+
+\begin{figure}[!h]
+    \centering
+    \includegraphics[width=\textwidth]{figures/orchestration_pipeline}
+    \caption{Diagramme UML de l'orchestration du \textit{pipeline} de traitement.}
+    \label{fig:uml_pipeline_simplifie}
+\end{figure}
+
+Une fois l'architecture générale clarifiée, l'analyse peut se poursuivre en examinant l'implémentation spécifique des différentes composantes.
+
+\newpage
+
+\section{Présentation de l'implémentation détaillée}
+
+La vision globale de l'architecture du projet ayant été présentée précédemment, il est désormais possible d'entrer dans l'analyse détaillée de l'implémentation. Afin d'assurer une continuité avec l'architecture en médaillon, le déroulé suivra les différentes étapes de la \textit{pipeline} : \textit{Bronze}, \textit{Silver}, \textit{Gold} puis Modélisation.
+
+Dans cette section, l'étape \textit{Bronze} est étudiée en premier. Le fichier \texttt{Main.scala}, point d'entrée de l'application (cf. diagrammes \ref{fig:uml_classes_simplifie} et \ref{fig:uml_pipeline_simplifie}), sert de fil conducteur : il orchestre la succession des traitements et permet de comprendre comment les différentes unités fonctionnelles sont mobilisées au sein de la \textit{pipeline}. Les extraits de code fournis ci-dessous montrent clairement comment le \texttt{Main} déclenche l'ensemble des composants requis : de l'étape \textit{Bronze} à celle de modélisation en passant par les étapes \textit{Silver} et \textit{Gold}.
+
+Dans les étapes \textit{Bronze} et \textit{Silver}, l'intégralité de l'implémentation est présentée. En revanche, afin de privilégier la synthèse, l'étape \textit{Gold} n'en expose que les composantes les plus significatives.
+
+Par ailleurs, les codes source \ref{lst:runBronze_main} et \ref{lst:runSilver_main} incluent la gestion des différents cas liés au paramètre \texttt{persist}, notamment l'écriture éventuelle dans les tables \textit{Delta}. L'étape \textit{Gold} intègre la même logique, mais celle-ci n'est pas reproduite dans le code présenté (cf.~\ref{lst:runGold_main}), conformément au choix d'une représentation condensée de l'implémentation.
+
+
+\subsection{Étape \textit{Bronze}}
+
+L'étape Bronze constitue la première phase opérationnelle de la \textit{pipeline}. Elle a pour objectif d'ingérer les données sources brutes (vols et observations météorologiques), de les nettoyer minimalement et de les enrichir afin de faciliter les traitements aval.
+
+Dans le fichier \texttt{Main.scala}, cette étape est encapsulée dans la méthode \texttt{runBronze}, appelée en fonction du paramètre \textit{stage} (dont l'appel sera détaillé ultérieurement) ou automatiquement lorsque les dépendances \textit{Silver} ou \textit{Gold} sont absentes. Cet extrait montre la logique d'orchestration appliquée par le  \texttt{Main} : vérification des entrées, lecture des fichiers, enrichissement via  \texttt{FlightsBronze} et  \texttt{WeatherBronze}, puis écriture robuste à l'aide du module  \texttt{Writers}
+
+\subsubsection{Méthode \texttt{runBronze} dans \texttt{Main.scala}}
+~\\
+
+La méthode \texttt{runBronze} dans \texttt{Main.scala} permet de d'illustrer les éléments suivantes
+\begin{itemize}
+\item la lecture des données source (module \texttt{Readers}) ;
+\item l'enrichissement via \texttt{FlightsBronze} et \texttt{WeatherBronze} ;
+\item la gestion d'erreur (unicité des colonnes) ;
+\item l'écriture via \texttt{Writers.writeDelta} ;
+\item l'analyse Bronze via \texttt{BronzeAnalysis}.
+\end{itemize}
+
+\begin{lstlisting}[
+    language=Scala,
+    caption={Méthode \texttt{runBronze} du fichier \texttt{Main.scala}},
+    label=lst:runBronze_main
+]
+def runBronze(
+  spark: SparkSession,
+  paths: IOPaths,
+  debug: Boolean,
+  persist: Boolean
+): BronzeData = {
+  logger.info("=== Étape BRONZE ===")
+
+  // Lecture et enrichissement des vols
+  logger.info("Lecture et enrichissement des vols (FlightsBronze)")
+  val flightsBronze =
+    FlightsBronze.readAndEnrich(spark, paths.flightsInputs, paths.mapping)
+
+  // Vérification de l'unicité des colonnes  |\label{line:lst:runBronze_main:dupCols:begin}|
+  logger.info("Vérification de l'unicité des colonnes")
+  val dupCols = flightsBronze.columns.groupBy(_.toLowerCase).collect {
+    case (n, arr) if arr.length > 1 => n
+  }
+  require(dupCols.isEmpty, s"Duplicate columns: ${dupCols.mkString(", ")}") |\label{line:lst:runBronze_main:dupCols:end}|
+
+  // Lecture et enrichissement météo
+  logger.info("Lecture et enrichissement météo (WeatherBronze)")
+  val weatherBronze =
+    WeatherBronze.readAndEnrich(spark, paths.weatherInputs, debug)
+
+  // Préparation des repartitions alignées sur (year, month) pour éviter les sur-coalesce
+  val flightsBronzeForWrite =
+    flightsBronze.repartition(col("year"), col("month"))
+  val weatherBronzeForWrite =
+    weatherBronze.repartition(col("year"), col("month"))
+
+  // Écriture en Delta Lake
+  if (persist) {
+    logger.info("Écriture des tables BRONZE en Delta Lake")
+    Writers.writeDelta(
+      flightsBronzeForWrite,
+      paths.bronzeFlights,
+      Seq("year", "month"),
+      overwriteSchema = true
+    )
+    Writers.writeDelta(
+      weatherBronzeForWrite,
+      paths.bronzeWeather,
+      Seq("year", "month"),
+      overwriteSchema = true
+    )
+  } else {
+    logger.info(
+      "Persist désactivé - Materialisation de flightsBronze et weatherBronze."
+    )
+    flightsBronze.cache(); flightsBronze.count()
+    weatherBronze.cache(); weatherBronze.count()
+  }
+
+  if (debug) {
+    val bronzeQaDir = s"${paths.analysisDir}/bronze"
+    Writers.mkdirSmart(spark, bronzeQaDir)(logger)
+    logger.info("Analyse qualité Bronze : vols et météo")
+    BronzeAnalysis.analyzeFlights(flightsBronze, bronzeQaDir)
+    BronzeAnalysis.analyzeWeather(weatherBronze, bronzeQaDir)
+  } else {
+    logger.info("Mode debug désactivé - analyses Bronze ignorées.")
+  }
+
+  logger.info("Étape Bronze terminée avec succès.")
+  BronzeData(flightsBronze, weatherBronze)
+}
+\end{lstlisting}
+
+Un élément important à noter dans cette implémentation est la vérification de l'unicité des colonnes dans l'étape Bronze. En effet, pendant la construction de la table Bronze, Spark peut produire des colonnes dupliquées, notamment lors :
+
+\begin{itemize}
+\item de lectures CSV avec options implicites ;
+\item de jonctions ou enrichissements non contrôlés ;
+\item de schémas partiellement redondants....
+\end{itemize}
+
+Ces duplications provoquent ensuite des erreurs dans :
+\begin{itemize}
+\item les jointures ;
+\item l'écriture \textit{Delta Lake} ;
+\item l'analyse qualité dans les phases suivantes ;
+\item la génération des \textit{features}.
+\end{itemize}
+
+Pour éviter ce problème, le \textit{pipeline} implémente une vérification proactive de l'unicité des colonnes, immédiatement après le chargement du jeu de données flightsBronze.
+
+Comme présenté dans le code source \ref{lst:runBronze_main} lignes \ref{line:lst:runBronze_main:dupCols:begin} à \ref{line:lst:runBronze_main:dupCols:end}, cette étape de \textit{preporcessing} s'effectue en quatre temps :
+\begin{enumerate}
+\item Récupération des noms de colonnes via \texttt{flightsBronze.columns} ;
+\item Normalisation des noms en minuscules par \texttt{.groupBy(\_.toLowerCase)}. Les colonnes sont regroupées sans tenir compte de la casse, afin de détecter des duplications du type \texttt{ArrDelay} et \texttt{arrdelay} mais également \texttt{FL\_NUM} et \texttt{fl\_num} ;
+\item Sélection des colonnes réellement dupliquées : \verb|.collect { case (n, arr) if arr.length > 1 => n }|. Avec \texttt{n} : le nom normalisé de la colonne, \texttt{arr} qui contient toutes les versions trouvées de ce nom et si \verb|arr.length > 1|, alors le nom apparaît plusieurs fois ce qui implique une duplication.
+\item Validation stricte avec \texttt{require}. La ligne \verb|require(dupCols.isEmpty, s"Duplicate columns: ${dupCols.mkString(", ")}")| garantie une arrêt de la \textit{pipeline} si au moins une colonne est dupliquée. Garantissant ainsi du bon fonctionnement de l'implémentation.
+\end{enumerate}
+\newpage
+\subsubsection{Méthode \texttt{readAndEnrich} dans \texttt{FlightsBronze.scala}}
+~\\
+
+La méthode \texttt{readAndEnrich} associée à l'étape \textit{Bronze} est décrite dans le code source \ref{lst:readAndEnrich_FlightsBronze}
+
+\begin{lstlisting}[
+    language=Scala,
+    caption={Méthode \texttt{runBronze} du fichier \texttt{Main.scala}},
+    label=lst:readAndEnrich_FlightsBronze
+]
+def readAndEnrich(
+  spark: SparkSession,
+  flightInputs: Seq[String],
+  wbanTzPath: String
+): DataFrame = {
+
+  // Lecture brute et contrôle des colonnes
+  val rawDf          = Readers.readCsv(spark, flightInputs) |\label{line:lst:readAndEnrich_FlightsBronze:check all columns:begin}|         
+  val rawColumns     = rawDf.columns.toSet
+  val missingColumns = flightsSelected.filterNot(rawColumns.contains)
+  if (missingColumns.nonEmpty)
+    throw new IllegalArgumentException(
+      s"Missing columns: ${missingColumns.mkString(", ")}"
+    )|\label{line:lst:readAndEnrich_FlightsBronze:check all columns:end}|
+
+  // Sélection des colonnes utiles
+  val raw = rawDf.select(flightsSelected.map(col): _*) |\label{line:lst:readAndEnrich_FlightsBronze:keep util columns}|
+
+  // Lecture des timezones aéroports
+  val tz = Readers
+    .readCsv(spark, Seq(wbanTzPath))
+    .select(
+      col("AirportID").cast("int").as("airport_id"),
+      col("TimeZone").cast("int").as("tz_hour")
+    )
+    .dropDuplicates("airport_id")
+
+  // Cast minimal des colonnes utilisées dans les calculs
+  val f1 = raw
+    .withColumn("ORIGIN_AIRPORT_ID", col("ORIGIN_AIRPORT_ID").cast("int"))
+    .withColumn("DEST_AIRPORT_ID", col("DEST_AIRPORT_ID").cast("int"))
+    .withColumn("CRS_DEP_TIME", col("CRS_DEP_TIME").cast("int"))
+    .withColumn("CRS_ELAPSED_TIME", col("CRS_ELAPSED_TIME").cast("double"))
+
+  // Jointures timezone origine + destination
+  val f2 = f1
+    .join(tz.as("tzO"), col("ORIGIN_AIRPORT_ID") === col("tzO.airport_id"), "left")
+    .withColumnRenamed("tz_hour", "origin_tz")
+    .drop(col("tzO.airport_id"))
+    .join(tz.as("tzD"), col("DEST_AIRPORT_ID") === col("tzD.airport_id"), "left")
+    .withColumnRenamed("tz_hour", "dest_tz")
+    .drop(col("tzD.airport_id"))
+
+  // Reconstruction timestamp local (origine)
+  val f3 = f2.withColumn(
+    "CRS_DEP_TS_LOCAL",
+    parseLocal(col("FL_DATE"), col("CRS_DEP_TIME"))
+  )
+
+  // Passage UTC + dérivations temporelles
+  val f4 = f3
+    .withColumn("elapsed_min", col("CRS_ELAPSED_TIME").cast("int"))
+    .withColumn("dep_ts_utc", addMinutes(col("CRS_DEP_TS_LOCAL"), -col("origin_tz") * 60))
+    .withColumn("arr_ts_utc", addMinutes(col("dep_ts_utc"), col("elapsed_min")))
+    .withColumn("year",  year(col("FL_DATE")))
+    .withColumn("month", date_format(col("FL_DATE"), "MM"))
+    .withColumnRenamed("ORIGIN_AIRPORT_ID", "origin_airport_id")
+    .withColumnRenamed("DEST_AIRPORT_ID",   "dest_airport_id")
+
+  f4
+}
+\end{lstlisting}
+
+La première responsabilité critique du Bronze consiste à garantir que les données brutes contiennent toutes les colonnes attendues (cf. lignes \ref{line:lst:readAndEnrich_FlightsBronze:check all columns:begin} à \ref{line:lst:readAndEnrich_FlightsBronze:check all columns:end} du code source  \ref{lst:readAndEnrich_FlightsBronze}).
+
+Ensuite, seules les colonnes utiles sont conservées (cf. ligne \ref{line:lst:readAndEnrich_FlightsBronze:keep util columns} du code source  \ref{lst:readAndEnrich_FlightsBronze}). Cette étape est primordiale pour ne pas propager des colonnes inutiles dans les étapes \textit{Silver} et \textit{Gold} mais également réduire l'empreinte mémoire.
+
+\subsection{Étape \textit{Silver}}\label{Etape:Silver}
+L'étape Silver (cf. code source \ref{lst:runSilver_main}) transforme les données brutes de la couche Bronze en données nettoyées et enrichies. 
+Le pipeline commence par la résolution des données Bronze : selon le mode \textit{persist}, celles-ci sont relues depuis Delta Lake ou recalculées en mémoire. 
+Les vols sont ensuite nettoyés (\texttt{CleaningPlans.cleanFlights}), produisant la table \textit{Silver Flights}, éventuellement suivie d'une analyse qualité lorsque le mode \textit{debug} est activé. 
+La météo Bronze est ensuite enrichie (\texttt{WeatherSlim.enrichWithUTC}), notamment via une harmonisation temporelle, donnant la table \textit{Silver Weather Filtered}. 
+Enfin, les deux tables Silver sont soit écrites en Delta Lake, soit simplement matérialisées en mémoire selon le mode d'exécution.
+
+\begin{lstlisting}[
+    language=Scala,
+    caption={Méthode \texttt{runSilver} du fichier \texttt{Main.scala}},
+    label=lst:runSilver_main
+]
+def runSilver(
+  spark: SparkSession,
+  paths: IOPaths,
+  debug: Boolean,
+  persist: Boolean,
+  bronzeData: Option[BronzeData] = None
+): SilverData = {
+  logger.info("=== Étape SILVER ===")
+
+  // Vérification/lecture des tables Bronze
+  val resolvedBronze: BronzeData =
+    bronzeData.getOrElse {
+      if (persist) {
+        val bronzeFlightsExists = Readers.exists(spark, paths.bronzeFlights)
+        val bronzeWeatherExists = Readers.exists(spark, paths.bronzeWeather)
+
+        if (!bronzeFlightsExists || !bronzeWeatherExists) {
+          logger.warn(
+            "Tables Bronze manquantes - lancement automatique de runBronze()."
+          )
+          runBronze(spark, paths, debug, persist)
+        } else {
+          logger.info(
+            "Lecture des tables BRONZE (flights & weather) depuis Delta"
+          )
+          BronzeData(
+            Readers.readDelta(spark, paths.bronzeFlights),
+            Readers.readDelta(spark, paths.bronzeWeather)
+          )
+        }
+      } else {
+        logger.info(
+          "Persist désactivé - recalcul des tables Bronze en mémoire."
+        )
+        runBronze(spark, paths, debug, persist = false)
+      }
+    }
+
+  val flightsBronze = resolvedBronze.flights
+  val weatherBronze = resolvedBronze.weather
+
+  // Nettoyage et enrichissement des vols
+  logger.info("Nettoyage et enrichissement des vols (CleaningPlans)")
+  val flightsSilver = CleaningPlans.cleanFlights(flightsBronze)
+
+  // Écriture de la table Silver Flights
+  if (persist) {
+    logger.info("Écriture des données Silver Flights")
+    Writers.writeDelta(
+      flightsSilver.coalesce(2),
+      paths.silverFlights,
+      Seq("year", "month"),
+      overwriteSchema = true
+    )
+  } else {
+    logger.info("Persist désactivé - saut de l'écriture Silver Flights.")
+  }
+
+  if (debug) {
+    val silverQaDir = s"${paths.analysisDir}/silver"
+    Writers.mkdirSmart(spark, silverQaDir)(logger)
+    logger.info("Analyse qualité Silver : vols nettoyés")
+    val flightsSilverForQa =
+      if (persist) Readers.readDelta(spark, paths.silverFlights)
+      else flightsSilver
+    SilverAnalysis.analyzeFlights(flightsSilverForQa, silverQaDir)
+  } else {
+    logger.info("Mode debug désactivé - analyses Silver ignorées.")
+  }
+
+  // Enrichissement météo (UTC simplifié)
+  logger.info("Enrichissement météo (WeatherSlim.enrichWithUTC)")
+  val weatherSlim =
+    WeatherSlim.enrichWithUTC(spark, weatherBronze, paths.mapping, debug)
+
+  // Écriture de la météo Silver
+  if (persist) {
+    logger.info("Écriture des données Silver Weather Filtered")
+    Writers.writeDelta(
+      weatherSlim.coalesce(2),
+      paths.silverWeatherFiltered,
+      Seq("year", "month"),
+      overwriteSchema = true
+    )
+  } else {
+    logger.info(
+      "Persist désactivé - Materialisation de flightsSilver et weatherSlim."
+    )
+    flightsSilver.cache(); flightsSilver.count()
+    weatherSlim.cache(); weatherSlim.count()
+  }
+
+  logger.info("Étape Silver terminée avec succès.")
+  SilverData(flightsSilver, weatherSlim)
+}
+\end{lstlisting}
+
+\newpage
+
+\subsection{Étape \textit{Gold}}\label{Etape:Gold}
+
+L'implémentation complète de la fonction \texttt{runGold} contient de nombreux
+éléments techniques liés à la gestion du cache, de la persistance, des logs,
+des partitions ou encore de la lecture/écriture Delta\footnote{cf. ligne 216 du fichier \url{https://github.com/auduvignac/flight/blob/main/src/main/scala/com/emiasd/flight/Main.scala}}. 
+Dans le cadre de ce rapport, nous ne présentons que les parties essentielles,
+c'est-à-dire celles qui correspondent directement aux transformations métier
+et aux étapes structurantes de la \textit{pipeline} \textit{Gold}.
+
+Le listing ci-dessous ne montre donc que les opérations clés, tout en
+respectant scrupuleusement l'ordre d'exécution de la fonction originale.
+Cette version condensée permet de mettre en évidence le flux logique du
+traitement Gold~: résolution des données Silver, enrichissement des vols,
+construction de la \emph{Joint Table} (JT), génération du label de référence,
+construction des \emph{keys}, matérialisation des \emph{targets} et enfin
+sélection des colonnes finales. Les étapes auxiliaires (écriture Delta,
+gestion des partitions, configuration Spark, logs, débogage, etc.) ont été
+supprimées pour ne conserver que le cœur de la \textit{pipeline}.
+
+\begin{lstlisting}[
+    language=Scala,
+    caption={Méthode \texttt{runGold} du fichier \texttt{Main.scala}},
+    label=lst:runGold_main
+]
+def runGold(
+  spark: SparkSession,
+  paths: IOPaths,
+  cfg: AppConfig,
+  debug: Boolean,
+  persist: Boolean,
+  silverData: Option[SilverData] = None
+): GoldData = {
+
+  // --- 1. Résolution Silver (partie essentielle)
+  val resolvedSilver = silverData.getOrElse {
+    SilverData(
+      Readers.readDelta(spark, paths.silverFlights),
+      Readers.readDelta(spark, paths.silverWeatherFiltered)
+    )
+  }
+
+  val flightsPrepared = resolvedSilver.flights
+  val weatherSlimDF   = resolvedSilver.weatherSlim
+
+  // --- 2. Enrichissement des vols
+  val flightsEnriched = FlightsEnriched.build(flightsPrepared)
+
+  // --- 3. Liste des thresholds & seuil de référence
+  val thresholds: Seq[Int] = cfg.th.getOrElse(Seq(15, 30, 45, 60, 90))
+  val thRef = thresholds.head
+
+  // --- 4. Construction de la Joint Table (JT)
+  val jtBase = BuildJT.buildJTBase(flightsEnriched, weatherSlimDF)
+
+  // --- 5. Ajout du label C (seuil de référence)
+  val jtLabeled = BuildJT.attachLabel(jtBase, thRef)
+
+  // --- 6. Matérialisation de la JT
+  val jtRef = jtLabeled.persist()
+  jtRef.count()
+
+  // --- 7. Construction des keys (multi-thresholds)
+  val keysAll = TargetBatch.buildKeysForThresholds(
+    jtRef,
+    thresholds,
+    tau = 0.95,
+    sampleSeed = 1234L
+  )
+
+  // --- 8. Materialisation complète des targets
+  val fullAll = TargetBatch.materializeAll(
+    jtRef,
+    keysAll,
+    includeLightCols = true
+  )
+
+  // --- 9. Sélection des colonnes finales
+  val targetsDf = fullAll.select(
+    col("F"), col("Wo"), col("Wd"), col("C"),
+    col("flight_key"),
+    col("year"), col("month"), col("ds"),
+    col("th"),
+    col("is_pos")
+  )
+
+  // --- 10. Résultat Gold
+  GoldData(targetsDf)
+}
+\end{lstlisting}
+
+L'étape \textit{Gold} s'appuie sur la jointure qui a été mise en place dans un fichier séparé intitulé \texttt{BuildJT.scala}\footnote{cf. \url{https://github.com/auduvignac/flight/blob/main/src/main/scala/com/emiasd/flight/join/BuildJT.scala}} en charge de la jointure entre les données de vol et météorologiques.
+
+\newpage
+
+\section{Présentation de la jointure et implémentation associée}
+\label{sec:jointure}
+
+La jointure entre les données de vols et les données météorologiques constitue le nœud central du projet et correspond à l'étape clé décrite dans l'article fondateur \cite{belcastro2016flightdelays}.  
+Cette section présente d'abord le modèle cible de la \textit{Joint Table} (\textit{JT}), puis rappelle le pseudo-code en \textit{MapReduce} proposé dans \cite{belcastro2016flightdelays}, avant d'établir une correspondance formelle avec l'implémentation distribuée réalisée en \textit{Apache Spark}.
+
+\subsection{Rappel du modèle cible : la \textit{Joint Table JT}}
+
+Dans \cite{belcastro2016flightdelays}, la \textit{Data Transformation} consiste à construire une \textit{Joint Table} (\textit{JT}) à partir :
+\begin{itemize}
+\item de la \textit{Flight Table} (\textit{FT}), contenant les caractéristiques et horaires des vols ;
+\item de la \textit{Weather Observations Table} (\textit{OT}), contenant les observations météorologiques horaires aux aéroports.
+\end{itemize}
+
+Pour chaque vol \textbf{F}, la table \textit{JT} contient quatre composantes principales :
+\begin{itemize}
+\item \textbf{F} : informations complètes du vol (opérateur, horaire planifié, aéroport d'origine et de destination, etc.) ;
+\item \textbf{Wo} : séquence de treize observations météorologiques horaires à l'origine, comprises entre l'heure de départ planifiée \((ts_d)\) et \((ts_d - 12h)\) ;
+\item \textbf{Wd} : séquence analogue à la destination entre \((ts_a)\) et \((ts_a - 12h)\) ;
+\item \textbf{C} : classe binaire indiquant si le vol est retardé au-delà d'un seuil \(Th\) (15 min ou 60 min).
+\end{itemize}
+
+La structure globale peut être formalisée sous la forme d'un quadruplet :
+\[
+\mathrm{JT} = (F,\ Wo,\ Wd,\ C).
+\]
+
+L'implémentation proposée dans ce travail reproduit fidèlement cette structure : la fonction \texttt{BuildJT.buildJT} retourne un \textit{DataFrame} contenant les colonnes \texttt{F}, \texttt{Wo}, \texttt{Wd}, \texttt{C}, ainsi que deux colonnes techniques \texttt{year} et \texttt{month} utilisées pour le partitionnement Delta.  
+
+La structure interne de \texttt{F}, correspondant aux attributs du vol nécessaires à la modélisation, est illustrée ci-dessous :
+
+\begin{lstlisting}[
+    language=Scala,
+    caption={Structure \texttt{F} encapsulant les attributs essentiels du vol.},
+    label=lst:JT_F
+]
+val withF = withC.select(
+  struct(
+    col("OP_CARRIER_AIRLINE_ID").as("carrier"),
+    col("FL_NUM").as("flnum"),
+    col("FL_DATE").as("date"),
+    col("origin_airport_id"),
+    col("dest_airport_id"),
+    col("CRS_DEP_TIME").as("crs_dep_scheduled_hhmm"),
+    col("dep_ts_utc"),
+    col("arr_ts_utc"),
+    col("ARR_DELAY_NEW").as("arr_delay_new"),
+    col("WEATHER_DELAY").as("weather_delay"),
+    col("NAS_DELAY").as("nas_delay"),
+    col("NAS_WEATHER_DELAY").as("nas_weather_delay"),
+    col("flight_key")
+  ).as("F"),
+  col("Wo"),
+  col("Wd"),
+  col("C"),
+  col("year"),
+  col("month")
+)
+\end{lstlisting}
+
+Les enrichissements apportés lors de l'étape \textit{Silver} (cf. Section~\ref{Etape:Silver}) facilitent cette construction : conversion systématique des horodatages en UTC, dérivation de \texttt{NAS\_WEATHER\_DELAY}, création d'une clé unique \texttt{flight\_key}, suppression des vols annulés ou déroutés, etc.  
+À titre illustratif, la clé stable du vol est construite comme suit :
+
+\begin{lstlisting}[
+    language=Scala,
+    caption={Structure \texttt{FlightsEnriched} : création d'une clé de vol stable.},
+    label=lst:FlightsEnriched
+]
+object FlightsEnriched {
+  def build(flights: DataFrame): DataFrame = {
+    val f = flights
+      .withColumn("FL_DATE_STR", date_format(col("FL_DATE"), "yyyy-MM-dd"))
+      .withColumn("FL_NUM_STR", lpad(col("FL_NUM").cast("string"), 4, "0"))
+
+    f.withColumn(
+      "flight_key",
+      concat_ws(
+        "-",
+        col("OP_CARRIER_AIRLINE_ID").cast("string"),
+        col("FL_NUM_STR"),
+        col("FL_DATE_STR"),
+        col("origin_airport_id").cast("string"),
+        col("dest_airport_id").cast("string")
+      )
+    ).drop("FL_DATE_STR", "FL_NUM_STR")
+  }
+}
+\end{lstlisting}
+
+\newpage
+
+\subsection{Rappel du modèle algorithmique : pseudo-code MapReduce}
+
+L'algorithme \ref{alg:first_join_step}, extrait de \cite{belcastro2016flightdelays}, décrit l'assemblage de \textit{FT} et \textit{OT} selon les principes du modèle \textit{MapReduce}. Il constitue une spécification conceptuelle indépendante de tout moteur distribué.
+
+\begin{algorithm}[H]
+\caption{Pseudo-code \textit{MapReduce} pour l'étape de jointure (\cite{belcastro2016flightdelays}).}
+\label{alg:first_join_step}
+\begin{adjustbox}{max width=0.9\textwidth}
+\begin{minipage}{\linewidth}
+\begin{algorithmic}[1]
+  \Procedure{Map}{K: null, V: tuple from $OT$ or $FT$}
+    \If{V from $OT$}
+       \State $join\_key \gets \langle V.A, \mathrm{Date}(V.t) \rangle$
+       \State emit OT-tagged tuple
+    \Else
+       \State $join\_key \gets \langle V.A_o, \mathrm{Date}(V.t_{sd}) \rangle$
+       \State emit FT-tagged tuple
+       \If{midnight shift applies}
+         \State emit tuple for next-day hour
+       \EndIf
+    \EndIf
+  \EndProcedure
+  
+  \Procedure{Partition}{$K'$}
+     \State \Return $hash(K'.join\_key) \bmod \#reducers$
+  \EndProcedure
+
+  \Procedure{Reduce}{$K', LIST\_V'$}
+     \State collect OT-observations in $A_O$
+     \State for each FT-tuple, build hourly window $A_T$
+     \State emit merged $(F, A_T)$
+  \EndProcedure
+\end{algorithmic}
+\end{minipage}
+\end{adjustbox}
+\end{algorithm}
+
+Ce pseudo-code reflète trois opérations fondamentales :
+\begin{enumerate}
+    \item \textbf{production de clés temporelles normalisées} (phase Map) ;
+    \item \textbf{redistribution des tuples par clé horaire} (phase Partition) ;
+    \item \textbf{construction d'un vecteur horaire et fusion avec le vol} (phase Reduce).
+\end{enumerate}
+
+\subsection{Correspondance entre l'algorithme et l'implémentation Spark}
+
+L'implémentation réalisée dans \textit{Apache Spark} reproduit fidèlement la logique du modèle MapReduce, mais en s'appuyant sur des primitives de plus haut niveau permettant une exécution plus efficace.  
+La correspondance entre les étapes conceptuelles et les opérations Spark peut être résumée comme suit.
+
+\subsubsection*{Phase « Map » : génération des clés et expansion temporelle}
+
+Dans Spark, la phase Map est réalisée en deux temps :
+
+\begin{itemize}
+    \item \textbf{Pré-agrégation horaire de la météo} via \texttt{buildWeatherPerHour}, qui aligne chaque observation sur une valeur \texttt{obs\_hour} unique par aéroport et par heure.
+    \item \textbf{Construction de la fenêtre temporelle des vols} via \texttt{sequence} et \texttt{explode}, qui génèrent explicitement les treize timestamps nécessaires pour chaque vol.
+\end{itemize}
+
+Ces mécanismes expriment exactement la même logique que l'émission des couples clé-valeur OT/FT dans la phase Map du pseudo-code.
+
+\subsubsection*{Phase « Partition » : diffusion contrôlée et suppression du shuffle}
+
+Alors que le modèle \textit{MapReduce} impose une redistribution globale par hachage, Spark exploite la faible taille de la table météo agrégée pour effectuer un \textit{broadcast join} :
+
+\begin{lstlisting}[
+    language=Scala,
+    caption={Diffusion contrôlée et suppression du shuffle.},
+    label=lst:broadcast
+]
+join(broadcast(wxHourly), ...)
+\end{lstlisting}
+
+Cette stratégie supprime tout échange réseau massif du \textit{DataFrame} des vols.  
+La sémantique de partitionnement théorique est donc respectée mais exécutée de manière plus efficiente.
+
+\subsubsection*{Phase « \textit{Reduce} » : reconstruction ordonnée des séquences météorologiques}
+
+La logique \textit{Reduce} du pseudo-code qui consiste à regrouper des observations et construire une séquence ordonnée, se traduit directement en Spark par :
+
+\begin{lstlisting}[
+    language=Scala,
+    caption={Phase « \textit{Reduce} » : reconstruction ordonnée des séquences météorologiques.},
+    label=lst:reduce
+]
+groupBy("flight_key")
+  .agg(sort_array(collect_list(point), asc = false))
+\end{lstlisting}
+
+Spark garantit ainsi :
+\begin{itemize}
+    \item un regroupement déterministe ;
+    \item un ordonnancement temporel cohérent de \(t\) à \(t-12\) ;
+    \item la construction exacte des vecteurs Wo et Wd ;
+\end{itemize}
+
+\subsection{Synthèse : équivalence structurelle et bénéfices de Spark}
+
+Les deux approches conduisent à une \textit{Joint Table} identique :
+\[
+\mathrm{JT} = (F,\ Wo,\ Wd,\ C).
+\]
+
+Toutefois, Spark introduit plusieurs bénéfices majeurs :
+\begin{itemize}
+    \item réduction du volume de données via pré-agrégation météo ;
+    \item minimisation des transferts réseau grâce au \verb|broadcast join| ;
+    \item réduction mémoire via un \textit{skinny DataFrame} ;
+    \item réécriture automatique du plan logique par l'optimiseur Catalyst ;
+    \item exécution d'un \textit{pipeline} au sein d'un DAG\footnote{Un DAG Spark est un graphe orienté sans cycles dont les nœuds représentent des transformations sur des données (RDD ou DataFrames) et dont les arêtes représentent les dépendances entre ces transformations. Il modélise l'ordre logique d'exécution des opérations et permet au moteur Spark d'optimiser, planifier et paralléliser le traitement sur le \textit{cluster}.} unique.
+\end{itemize}
+
+L'intention algorithmique est donc scrupuleusement respectée, mais l'exécution est considérablement optimisée grâce aux mécanismes internes de Spark, ce qui permet de reproduire à grande échelle la \textit{Joint Table} décrite dans \cite{belcastro2016flightdelays}.
+
+Sur la base de ces travaux l'exécution du \textit{pipeline} sur l'ensemble du jeu de données en a été facilité.
+
+\newpage
+
+\section{Organisation des expérimentations pour optimiser la prédiction de retard}
+
+Conformément à l'article de référence \citep{belcastro2016flightdelays}, nous avons développé plusieurs séquences d'expérimentations afin d'identifier la configuration de données d'apprentissage qui optimise l'\textit{accuracy} du modèle \textit{Random Forest}.
+
+Nous avons donc d'abord calculer une \textit{baseline} afin d'avoir une référence à comparer à nos différents tests. La \textit{baseline} consiste à entraîner le modèle sur le jeu de données D2, avec un seuil de 60 minutes sans aucune donnée météo.
+
+\citep{belcastro2016flightdelays} stipule en effet, et nous avons pu le vérifier, que le modèle apprend déjà sur les retards à partir des seules données de vol. Certains aéroports, certains horaires, certaines compagnies étant plus sujets à la génération de retard. Il apparait en effet que certains aéroports sont porteurs de par leur localisation de contraintes météorologiques sans avoir besoin des données météo pour le confirmer. Les différences d'organisation dans le traitement des vols au sein des compagnies peuvent également générer des différences de qualité au départ des vols. Les différentes expériences étant identifiés par l'intermédiaire du jeu de données (D1, D2, D3 ou D4), du seuil (\textit{th}) et des plages horaires au départ (\textit{origin}) et à l'arrivée (\textit{dest}). Ainsi, la \textit{baseline} est identifiée par : \textit{D2\_th60\_0horigin\_0hdest}.
+
+Afin d'assurer la comparabilité les expérimentations qui suivent, nous utiliserons la même base \textit{D2\_th60}.
+
+\subsection{Séquence S1 d'expérimentations}
+
+Nous engageons ensuite la première séquence S1 de tests qui consistent à évaluer l'impact des données météorologiques sur le modèle. Nous commençons par ajouter des données météo à l'aéroport d'origine, en faisant varier le nombre d'heures à partir de l'ensemble \textit{horigin} $ \in \{1 3, 5, 7, 9, 11\}$, sans données météorologiques  pour l'aéroport de destination.
+,
+Nous répétons ensuite l'opération avec l'aéroport de destination, mais cette fois sans inclure les données météo de l'aéroport d'origine.
+
+La conclusion de cette séquence est que la combinaison optimale pour l'\textit{accuracy} du modèle est l'ajout de 7 heures de données météorologiques à l'aéroport de départ et à l'aéroport d'arrivée.
+Nous allons donc utiliser cette nouvelle base pour les séquences d'expérimentation suivantes \textit{D2\_7horigin\_7hdest}.
+
+\subsection{Séquence S2 d'expérimentations}
+
+Pour la séquence S2 nous testons l'impact des différents seuils de retard sur \textit{D2\_7horigin\_7hdest}. Les seuils appartiennent à l'ensemble \textit{th} $\in \{15, 30, 45, 60, 90\}$.
+
+\subsection{Séquence S3 d'expérimentations}
+
+La séquence S3 consiste à tester l'impact des différences de \textit{datasets} d'entraînement sur les métriques du modèle. Pour cette séquence, nous retenons chacun des \textit{datasets} $\in \{\text{D1}, \text{D2}, \text{D3}, \text{D4}\}$ avec seuil \textit{th=60} et 7 heures de météo à l'origine et la destination.
+
+\newpage
+
+\subsection{Itération des expériences dans le cadre de l'implémentation}
+
+La séquence des expérimentation est décrite et gérée par la classe Main\footnote{cf. lignes 555 à 590 du fichier : \url{https://github.com/auduvignac/flight/blob/main/src/main/scala/com/emiasd/flight/Main.scala}} qui orchestre l'application
+
+\begin{lstlisting}[
+    language=Scala,
+    caption={Itération des expériences dans le cadre de l'implémentation.},
+    label=lst:experiences
+]
+    val experiments: Seq[ExperimentConfig] = Seq(
+      // === Baseline (aucune météo)
+      ExperimentConfig("D2", defaultTh, 0, 0, "Baseline_D2_th60_noWeather"),
+
+      // === Étude 1 : impact du nombre d'heures météo ===
+      // Origine seule
+      ExperimentConfig("D2", defaultTh, 1, 0, "S1_origin_1h_D2_th60"),
+      ExperimentConfig("D2", defaultTh, 3, 0, "S1_origin_3h_D2_th60"),
+      ExperimentConfig("D2", defaultTh, 5, 0, "S1_origin_5h_D2_th60"),
+      ExperimentConfig("D2", defaultTh, 7, 0, "S1_origin_7h_D2_th60"),
+      ExperimentConfig("D2", defaultTh, 9, 0, "S1_origin_9h_D2_th60"),
+      ExperimentConfig("D2", defaultTh, 11, 0, "S1_origin_11h_D2_th60"),
+
+      // Destination seule
+      ExperimentConfig("D2", defaultTh, 0, 1, "S1_dest_1h_D2_th60"),
+      ExperimentConfig("D2", defaultTh, 0, 3, "S1_dest_3h_D2_th60"),
+      ExperimentConfig("D2", defaultTh, 0, 5, "S1_dest_5h_D2_th60"),
+      ExperimentConfig("D2", defaultTh, 0, 7, "S1_dest_7h_D2_th60"),
+      ExperimentConfig("D2", defaultTh, 0, 9, "S1_dest_9h_D2_th60"),
+      ExperimentConfig("D2", defaultTh, 0, 11, "S1_dest_11h_D2_th60"),
+
+      // Origine + destination
+      ExperimentConfig("D2", defaultTh, 7, 7, "S1_origin7h_dest7h_D2_th60"),
+
+      // === Étude 2 : variation du seuil th ===
+      ExperimentConfig("D2", 15, 7, 7, "S2_D2_th15_origin7h_dest7h"),
+      ExperimentConfig("D2", 30, 7, 7, "S2_D2_th30_origin7h_dest7h"),
+      ExperimentConfig("D2", 45, 7, 7, "S2_D2_th45_origin7h_dest7h"),
+      ExperimentConfig("D2", 60, 7, 7, "S2_D2_th60_origin7h_dest7h"),
+      ExperimentConfig("D2", 90, 7, 7, "S2_D2_th90_origin7h_dest7h"),
+
+      // === Étude 3 : variation du dataset ===
+      ExperimentConfig("D1", defaultTh, 7, 7, "S3_D1_th60_origin7h_dest7h"),
+      ExperimentConfig("D3", defaultTh, 7, 7, "S3_D3_th60_origin7h_dest7h"),
+      ExperimentConfig("D4", defaultTh, 7, 7, "S3_D4_th60_origin7h_dest7h")
+    )
+\end{lstlisting}
+
+\newpage
+
+\section{Analyse des performances des modèles prédictifs}
+
+L'ensemble des expériences menées sur différents jeux de données (D1 à D4), plusieurs seuils de retard (\textit{th}), ainsi que diverses fenêtres temporelles d'intégration météorologique (\textit{originHours}, \textit{destHours}) met en évidence plusieurs tendances significatives.
+
+Les performances globales, évaluées notamment via l'AUC ROC, l'AUC PR, la précision, le rappel et l'accuracy, indiquent que les modèles atteignent généralement un niveau d'efficacité élevé, avec des AUC ROC comprises entre 0.73 (cas les plus difficiles) et 0.89 (configurations les plus performantes). Les tendances principales observées sont les suivantes :
+\begin{itemize}
+    \item le jeu de données D2 produit systématiquement les meilleurs résultats ;
+    \item les fenêtres météorologiques \textit{originHours = 7h} et \textit{destHours = 7h} fournissent les performances les plus stables et les plus élevées ;
+    \item les seuils \textit{th = 30}, \textit{th = 45} et \textit{th = 90} apparaissent comme particulièrement pertinents selon l'objectif visé (précision ou rappel).
+\end{itemize}
+
+Les tableaux \ref{tab:summary 01/12} et \ref{tab:summary all dataset} présentent l'ensemble des performances obtenues selon le jeu de données, le seuil et les fenêtres temporelles météo pour le mois de Janvier 2012 et l'ensemble du jeu de données.
+
+\begin{table}[htbp]
+\centering
+\caption{Résumé des performances selon le jeu de données, le seuil et les fenêtres temporelles météo (pour le mois de Janvier 2012).}
+\label{tab:summary 01/12}
+\renewcommand{\arraystretch}{1.15}
+
+\begin{tabular}{lccccccccc}
+\toprule
+\textbf{Dataset} & \textbf{Threshold} & \textbf{Origin (h)} & \textbf{Dest (h)} &
+\textbf{AUC} & \textbf{AUC PR} & \textbf{Accuracy} & \textbf{Recall} & \textbf{Precision} \\
+\midrule
+
+D2 & 60 & 0  & 0  & 0.7832 & 0.7846 & 0.7101 & 0.7343 & 0.7097 \\
+D2 & 60 & 1  & 0  & 0.7789 & 0.7762 & 0.7085 & 0.6447 & 0.7509 \\
+D2 & 60 & 3  & 0  & 0.8139 & 0.8162 & 0.7351 & 0.6525 & 0.7935 \\
+D2 & 60 & 5  & 0  & 0.8199 & 0.8223 & 0.7214 & 0.6494 & 0.7705 \\
+D2 & 60 & 7  & 0  & 0.8287 & 0.8345 & 0.7440 & 0.7170 & 0.7677 \\
+D2 & 60 & 9  & 0  & 0.8327 & 0.8403 & 0.7617 & 0.7594 & 0.7716 \\
+D2 & 60 & 11 & 0  & 0.8323 & 0.8402 & 0.7593 & 0.7736 & 0.7604 \\
+
+D2 & 60 & 0  & 1  & 0.7681 & 0.7641 & 0.6997 & 0.6321 & 0.7431 \\
+D2 & 60 & 0  & 3  & 0.7916 & 0.7991 & 0.7303 & 0.7075 & 0.7513 \\
+D2 & 60 & 0  & 5  & 0.8110 & 0.8277 & 0.7399 & 0.7343 & 0.7520 \\
+D2 & 60 & 0  & 7  & 0.8039 & 0.8231 & 0.7383 & 0.7358 & 0.7488 \\
+D2 & 60 & 0  & 9  & 0.8021 & 0.8235 & 0.7287 & 0.7123 & 0.7463 \\
+D2 & 60 & 0  & 11 & 0.8049 & 0.8271 & 0.7319 & 0.7201 & 0.7471 \\
+
+D2 & 60 & 7  & 7  & 0.8764 & 0.8852 & 0.7770 & 0.8082 & 0.7683 \\
+D2 & 15 & 7  & 7  & 0.8513 & 0.8637 & 0.7573 & 0.7166 & 0.7816 \\
+D2 & 30 & 7  & 7  & 0.8875 & 0.8960 & 0.7951 & 0.7949 & 0.8006 \\
+D2 & 45 & 7  & 7  & 0.8872 & 0.8994 & 0.7884 & 0.8205 & 0.7738 \\
+D2 & 90 & 7  & 7  & 0.8852 & 0.8836 & 0.7959 & 0.8617 & 0.7647 \\
+
+D1 & 60 & 7  & 7  & 0.8809 & 0.8873 & 0.7714 & 0.8132 & 0.7489 \\
+D3 & 60 & 7  & 7  & 0.7995 & 0.8290 & 0.7183 & 0.6906 & 0.7434 \\
+D4 & 60 & 7  & 7  & 0.7264 & 0.7458 & 0.6637 & 0.5727 & 0.6875 \\
+
+\bottomrule
+\end{tabular}
+\end{table}
+\FloatBarrier
+
+\newpage
+
+\begin{table}[htbp]
+\centering
+\caption{Résumé des performances selon le jeu de données, le seuil et les fenêtres temporelles météo (sur l'ensemble du jeu de données).}
+\label{tab:summary all dataset}
+\renewcommand{\arraystretch}{1.15}
+
+\begin{tabular}{lccccccccc}
+\toprule
+\textbf{Dataset} & \textbf{Threshold} & \textbf{Origin (h)} & \textbf{Dest (h)} &
+\textbf{AUC} & \textbf{AUC PR} & \textbf{Accuracy} & \textbf{Recall} & \textbf{Precision} \\
+\midrule
+
+D2 & 60 & 0 & 0 & 0.8318 & 0.8175 & 0.7588 & 0.7767 & 0.7516 \\
+D2 & 60 & 1 & 0 & 0.8196 & 0.8183 & 0.7523 & 0.7281 & 0.7671 \\
+D2 & 60 & 3 & 0 & 0.8382 & 0.8439 & 0.7598 & 0.7157 & 0.7869 \\
+D2 & 60 & 5 & 0 & 0.8436 & 0.8511 & 0.7604 & 0.7084 & 0.7928 \\
+D2 & 60 & 7 & 0 & 0.8433 & 0.8516 & 0.7574 & 0.7074 & 0.7881 \\
+D2 & 60 & 9 & 0 & 0.8435 & 0.8537 & 0.7537 & 0.6943 & 0.7901 \\
+D2 & 60 & 11 & 0 & 0.8456 & 0.8564 & 0.7547 & 0.6978 & 0.7896 \\
+
+D2 & 60 & 0 & 1 & 0.8152 & 0.8088 & 0.7471 & 0.7300 & 0.7578 \\
+D2 & 60 & 0 & 3 & 0.8267 & 0.8276 & 0.7557 & 0.7253 & 0.7742 \\
+D2 & 60 & 0 & 5 & 0.8354 & 0.8404 & 0.7631 & 0.7460 & 0.7742 \\
+D2 & 60 & 0 & 7 & 0.8366 & 0.8430 & 0.7635 & 0.7513 & 0.7718 \\
+D2 & 60 & 0 & 9 & 0.8359 & 0.8427 & 0.7590 & 0.7391 & 0.7716 \\
+D2 & 60 & 0 & 11 & 0.8378 & 0.8443 & 0.7570 & 0.7321 & 0.7724 \\
+
+D2 & 60 & 7 & 7 & 0.8772 & 0.8888 & 0.7821 & 0.7476 & 0.8049 \\
+D2 & 15 & 7 & 7 & 0.8163 & 0.8358 & 0.7365 & 0.6869 & 0.7673 \\
+D2 & 30 & 7 & 7 & 0.8616 & 0.8747 & 0.7714 & 0.7234 & 0.7997 \\
+D2 & 45 & 7 & 7 & 0.8712 & 0.8824 & 0.7857 & 0.7507 & 0.8090 \\
+D2 & 90 & 7 & 7 & 0.8781 & 0.8868 & 0.7815 & 0.7511 & 0.7934 \\
+
+D1 & 60 & 7 & 7 & 0.8587 & 0.8742 & 0.7856 & 0.7870 & 0.7912 \\
+D3 & 60 & 7 & 7 & 0.7875 & 0.8044 & 0.7041 & 0.6251 & 0.7450 \\
+D4 & 60 & 7 & 7 & 0.7388 & 0.7532 & 0.6686 & 0.5711 & 0.7114 \\
+
+\bottomrule
+\end{tabular}
+\end{table}
+\FloatBarrier
+
+Les tableaux \ref{tab:summary 01/12} et \ref{tab:summary all dataset} présentent des tendances globalement cohérentes, mais révèlent des comportements distincts selon l'horizon temporel utilisé. Sur un mois d'apprentissage, l'accuracy progresse nettement lorsque l'on augmente la fenêtre temporelle à l'origine ou à la destination : les informations météorologiques supplémentaires améliorent directement la capacité prédictive, en raison de l'homogénéité des conditions observées sur une période courte. À l'inverse, l'entraînement sur l'ensemble du dataset conduit à une évolution beaucoup plus plate, voire légèrement décroissante. Cette différence reflète la forte variabilité saisonnière des retards aériens : un historique plus long n'apporte pas toujours un signal cohérent à l'échelle annuelle et peut introduire du bruit, ce qui limite le gain de performance.
+
+Malgré ces divergences locales, la hiérarchie des configurations reste stable entre les deux tableaux : les fenêtres symétriques de sept heures à l'origine et à la destination sont systématiquement les plus performantes, et les seuils de retard plus permissifs (30, 45, 60 minutes) conduisent aux meilleurs scores indépendamment de l'échelle temporelle considérée. De même, les différences entre \textit{datasets} (D1, D2, D3, D4) suivent des tendances similaires, indiquant une cohérence générale du comportement du modèle.
+
+Afin d'illustrer plus directement la dynamique contrastée entre les deux modes d'entraînement, la figure \ref{fig:1_month_vs_all_dataset_evol_origin} présente l'évolution de l'accuracy en fonction de la fenêtre temporelle à l'origine, comparant explicitement le modèle entraîné sur un mois au modèle entraîné sur l'ensemble du dataset.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/accuracy_evol_dest_1_month_vs_all_dataset}
+\caption{Comparaison de l'évolution de l'\textit{accuracy} entre un mois et le jeu de données complet avec évolution de la fenêtre temporel d'origine.}
+\label{fig:1_month_vs_all_dataset_evol_origin}
+\end{figure}
+
+Par rapport à l'entraînement sur le mois de Janvier 2012, l'ensemble du jeu de données regroupe huit mois répartis sur deux années distinctes. Pour l'année 2012 les mois de janvier, mai, juillet et septembre sont représentés et pour l'année 2013 les mois d'avril, juin, septembre et novembre.
+Ainsi, le jeu de données complet couvre plusieurs saisons et des régimes météorologiques très hétérogènes, alors que le mois de janvier 2012 constitue une période
+opérationnelle relativement homogène.
+
+Cette asymétrie temporelle explique en grande partie les différences observées entre les tableaux \ref{tab:summary 01/12} et \ref{tab:summary all dataset} ainsi que sur la figure \ref{fig:1_month_vs_all_dataset_evol_origin} qui montre que sur un mois l'\textit{accuracy} augmente à mesure que la fenêtre temporelle à l'origine augmente mais ce n'est pas le cas sur l'ensemble du jeu de données où l'\textit{accuracy} est stable et diminue. Sur un mois unique et cohérent, l'augmentation de la fenêtre temporelle (à l'origine comme à la destination) apporte un signal météorologique régulier et fortement informatif, ce qui se traduit par une progression monotone de l'\textit{accuracy}. En revanche, sur l'ensemble du \textit{dataset}, les conditions météorologiques varient fortement d'un mois à l'autre. 
+Les fenêtres temporelles longues introduisent donc à la fois du signal et du bruit, ce qui tend à stabiliser, éventuellement légèrement réduire, les performances.
+
+
+\newpage
+
+L'ensemble des expériences menées permettent d'évaluer de manière détaillée l'influence :
+\begin{itemize}
+\item des fenêtres temporelles météorologiques à l'origine et à la destination ;
+\item ainsi que du seuil de retard utilisé pour définir la classe positive.
+\end{itemize}
+
+Les figure \ref{fig:global_metrics_windows} et \ref{fig:global_metrics_thresholds} présentent les principaux résultats visuels.
+Les courbes d’AUC et d’AUC PR montrent une progression nette lorsque les fenêtres sont étendues ou lorsque le seuil se situe dans la zone intermédiaire (30-60 minutes).
+Les métriques opérationnelles (\textit{accuracy}, \textit{precision} et \textit{recall}) présentent également des comportements cohérents, révélant l'existence de compromis entre rappel et précision selon les différents réglages.
+Ces visualisations fournissent ainsi une vue d'ensemble du comportement du modèle dans les différentes configurations étudiées.
+
+\begin{figure}[htbp]
+    \centering
+
+    % --- Origin Hours : AUC + Metrics ---
+    \begin{subfigure}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/all_dataset_metriques/evolution_AUC_origin_h.png}
+        \caption{AUC selon \textit{originHours}.}
+        \label{fig:auc_origin_hours}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/all_dataset_metriques/evolution_metriques_origin_h.png}
+        \caption{Métriques selon \textit{originHours}.}
+        \label{fig:metrics_origin_hours}
+    \end{subfigure}
+
+    \vspace{0.7cm}
+
+    % --- Dest Hours : AUC + Metrics ---
+    \begin{subfigure}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/all_dataset_metriques/evolution_AUC_dest_h.png}
+        \caption{AUC selon \textit{destHours}.}
+        \label{fig:auc_dest_hours}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/all_dataset_metriques/evolution_metriques_dest_h.png}
+        \caption{Métriques selon \textit{destHours}.}
+        \label{fig:metrics_dest_hours}
+    \end{subfigure}
+
+    \caption{Analyse des performances en fonction des fenêtres temporelles : influence des heures d'origine et de destination sur les performances prédictives (AUC, AUC PR, précision, rappel et accuracy).}
+    \label{fig:global_metrics_windows}
+\end{figure}
+
+
+\newpage
+
+\begin{figure}[htbp]
+    \centering
+
+    % --- Thresholds : AUC + Metrics ---
+    \begin{subfigure}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/all_dataset_metriques/evolution_AUC_thresholds.png}
+        \caption{AUC et AUC PR selon le seuil de retard.}
+        \label{fig:auc_thresholds}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/all_dataset_metriques/evolution_metriques_thresholds.png}
+        \caption{Métriques selon le seuil de retard.}
+        \label{fig:metrics_thresholds}
+    \end{subfigure}
+
+    \caption{Analyse des performances selon le seuil de retard. Les seuils intermédiaires (30--60 minutes) optimisent globalement la performance : AUC, AUC PR, précision et rappel.}
+    \label{fig:global_metrics_thresholds}
+\end{figure}
+
+\newpage
+
+\section{Présentation graphique des résultats}
+
+\subsection{\textit{Baseline} sans météo}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.6\textwidth]{figures/ml-all-assets-1-month/ml-results-Baseline_D2_th60_noWeather/Baseline_D2_th60_noWeather_fi_top10}
+\caption{\textit{Baseline} sans météo pour D2 (\textit{th} = 60) (pour le mois de Janvier 2012).}
+\label{fig:baseline_1_month}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.6\textwidth]{figures/ml-all-assets-all-dataset/ml-results-Baseline_D2_th60_noWeather/Baseline_D2_th60_noWeather_fi_top10}
+\caption{\textit{Baseline} sans météo pour D2 (\textit{th} = 60) (pour l'ensemble du jeu de données).}
+\label{fig:baseline_all_dataset}
+\end{figure}
+
+Les figures~\ref{fig:baseline_1_month} et~\ref{fig:baseline_all_dataset}, associées à l'exécution \textit{Baseline} sans variables météorologiques, illustrent et complètent l'analyse précédente concernant l'élargissement de la fenêtre temporelle sur l'ensemble du jeu de données. Pour un mois unique, ni le mois ni l'année n'influencent les performances du modèle, ces variables restant constantes dans l'échantillon. En revanche, lorsque l'entraînement s'effectue sur plusieurs mois répartis sur deux années consécutives, même de manière non contiguë, les variables temporelles \textit{month\_idx} et \textit{year} deviennent informatives et contribuent effectivement à la prédiction.
+
+\newpage
+
+\subsection{Variation des fenêtres météo (\textit{originHours} / \textit{destHours})}
+
+\begin{figure}[H]
+\centering
+\captionsetup{justification=centering,font=small}
+
+% ---------- DEST HOURS ----------
+\foreach \h in {1,3,5} {
+\begin{subfigure}{0.28\textwidth}
+    \centering
+    \includegraphics[width=\linewidth, height=0.22\textheight, keepaspectratio]
+    {figures/ml-all-assets-1-month/ml-results-S1_dest_\h h_D2_th60/S1_dest_\h h_D2_th60_fi_top10}
+    \caption{Dest \h h}
+\end{subfigure}
+}
+\\[0.15cm]
+
+\foreach \h in {7,9,11} {
+\begin{subfigure}{0.28\textwidth}
+    \centering
+    \includegraphics[width=\linewidth, height=0.22\textheight, keepaspectratio]
+    {figures/ml-all-assets-1-month/ml-results-S1_dest_\h h_D2_th60/S1_dest_\h h_D2_th60_fi_top10}
+    \caption{Dest \h h}
+\end{subfigure}
+}
+\\[0.3cm]
+
+% ---------- ORIGIN HOURS ----------
+\foreach \h in {1,3,5} {
+\begin{subfigure}{0.28\textwidth}
+    \centering
+    \includegraphics[width=\linewidth, height=0.22\textheight, keepaspectratio]
+    {figures/ml-all-assets-1-month/ml-results-S1_origin_\h h_D2_th60/S1_origin_\h h_D2_th60_fi_top10}
+    \caption{Origin \h h}
+\end{subfigure}
+}
+\\[0.15cm]
+
+\foreach \h in {7,9,11} {
+\begin{subfigure}{0.28\textwidth}
+    \centering
+    \includegraphics[width=\linewidth, height=0.22\textheight, keepaspectratio]
+    {figures/ml-all-assets-1-month/ml-results-S1_origin_\h h_D2_th60/S1_origin_\h h_D2_th60_fi_top10}
+    \caption{Origin \h h}
+\end{subfigure}
+}
+\\[0.3cm]
+
+% ---------- ORIGIN 7h / DEST 7h ----------
+\begin{subfigure}{0.40\textwidth}
+\centering
+\includegraphics[width=\linewidth, height=0.22\textheight, keepaspectratio]
+{figures/ml-all-assets-1-month/ml-results-S1_origin7h_dest7h_D2_th60/S1_origin7h_dest7h_D2_th60_fi_top10}
+\caption{Origin 7h / Dest 7h}
+\label{subfig:S1_origin7h_dest7h_D2_th60_fi_top10_1_month}
+\end{subfigure}
+
+\caption{\textit{Features importance} sur la base de l'analyse de sensibilité aux fenêtres temporelles météo pour le \textit{dataset} D2, seuil \textit{th=60} (pour le mois de Janvier 2012).}
+\label{fig:s1_windows_1_month}
+\end{figure}
+
+\newpage
+
+\begin{figure}[H]
+\centering
+\captionsetup{justification=centering,font=small}
+
+% ---------- DEST HOURS ----------
+\foreach \h in {1,3,5} {
+\begin{subfigure}{0.28\textwidth}
+    \centering
+    \includegraphics[width=\linewidth, height=0.22\textheight, keepaspectratio]
+    {figures/ml-all-assets-all-dataset/ml-results-S1_dest_\h h_D2_th60/S1_dest_\h h_D2_th60_fi_top10}
+    \caption{Dest \h h}
+\end{subfigure}
+}
+\\[0.15cm]
+
+\foreach \h in {7,9,11} {
+\begin{subfigure}{0.28\textwidth}
+    \centering
+    \includegraphics[width=\linewidth, height=0.22\textheight, keepaspectratio]
+    {figures/ml-all-assets-all-dataset/ml-results-S1_dest_\h h_D2_th60/S1_dest_\h h_D2_th60_fi_top10}
+    \caption{Dest \h h}
+\end{subfigure}
+}
+\\[0.3cm]
+
+% ---------- ORIGIN HOURS ----------
+\foreach \h in {1,3,5} {
+\begin{subfigure}{0.28\textwidth}
+    \centering
+    \includegraphics[width=\linewidth, height=0.22\textheight, keepaspectratio]
+    {figures/ml-all-assets-all-dataset/ml-results-S1_origin_\h h_D2_th60/S1_origin_\h h_D2_th60_fi_top10}
+    \caption{Origin \h h}
+\end{subfigure}
+}
+\\[0.15cm]
+
+\foreach \h in {7,9,11} {
+\begin{subfigure}{0.28\textwidth}
+    \centering
+    \includegraphics[width=\linewidth, height=0.22\textheight, keepaspectratio]
+    {figures/ml-all-assets-all-dataset/ml-results-S1_origin_\h h_D2_th60/S1_origin_\h h_D2_th60_fi_top10}
+    \caption{Origin \h h}
+\end{subfigure}
+}
+\\[0.3cm]
+
+% ---------- ORIGIN 7h / DEST 7h ----------
+\begin{subfigure}{0.40\textwidth}
+\centering
+\includegraphics[width=\linewidth, height=0.22\textheight, keepaspectratio]
+{figures/ml-all-assets-all-dataset/ml-results-S1_origin7h_dest7h_D2_th60/S1_origin7h_dest7h_D2_th60_fi_top10}
+\caption{Origin 7h / Dest 7h}
+\label{subfig:S1_origin7h_dest7h_D2_th60_fi_top10_all_dataset}
+\end{subfigure}
+
+\caption{\textit{Features importance} sur la base de l'analyse de sensibilité aux fenêtres temporelles météo pour le \textit{dataset} D2, seuil \textit{th=60} (pour l'ensemble du jeu de données).}
+\label{fig:s1_windows_all_dataset}
+\end{figure}
+
+\subsection{Variation du \textit{threshold} pour \textit{origin=7h} / \textit{dest=7h}}
+
+\begin{figure}[H]
+\centering
+\captionsetup{justification=centering}
+
+\begin{subfigure}{0.32\textwidth}
+\includegraphics[width=\linewidth]{figures/ml-all-assets-1-month/ml-results-S2_D2_th15_origin7h_dest7h/S2_D2_th15_origin7h_dest7h_fi_top10}
+\caption{th = 15}
+\end{subfigure}
+\begin{subfigure}{0.32\textwidth}
+\includegraphics[width=\linewidth]{figures/ml-all-assets-1-month/ml-results-S2_D2_th30_origin7h_dest7h/S2_D2_th30_origin7h_dest7h_fi_top10}
+\caption{th = 30}
+\end{subfigure}
+
+\vspace{0.3cm}
+
+\begin{subfigure}{0.32\textwidth}
+\includegraphics[width=\linewidth]{figures/ml-all-assets-1-month/ml-results-S2_D2_th60_origin7h_dest7h/S2_D2_th60_origin7h_dest7h_fi_top10}
+\caption{th = 60}
+\end{subfigure}
+\begin{subfigure}{0.32\textwidth}
+\includegraphics[width=\linewidth]{figures/ml-all-assets-1-month/ml-results-S2_D2_th90_origin7h_dest7h/S2_D2_th90_origin7h_dest7h_fi_top10}
+\caption{th = 90}
+\end{subfigure}
+
+\caption{\textit{Features importance} sur la base de la comparaison des seuils de retard pour le \textit{dataset} D2 avec fenêtre météo 7h/7h (pour le mois de Janvier 2012).}
+\label{fig:s2_thresholds_1_month}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\captionsetup{justification=centering}
+
+\begin{subfigure}{0.32\textwidth}
+\includegraphics[width=\linewidth]{figures/ml-all-assets-all-dataset/ml-results-S2_D2_th15_origin7h_dest7h/S2_D2_th15_origin7h_dest7h_fi_top10}
+\caption{th = 15}
+\end{subfigure}
+\begin{subfigure}{0.32\textwidth}
+\includegraphics[width=\linewidth]{figures/ml-all-assets-all-dataset/ml-results-S2_D2_th30_origin7h_dest7h/S2_D2_th30_origin7h_dest7h_fi_top10}
+\caption{th = 30}
+\end{subfigure}
+
+\vspace{0.3cm}
+
+\begin{subfigure}{0.32\textwidth}
+\includegraphics[width=\linewidth]{figures/ml-all-assets-all-dataset/ml-results-S2_D2_th60_origin7h_dest7h/S2_D2_th60_origin7h_dest7h_fi_top10}
+\caption{th = 60}
+\end{subfigure}
+\begin{subfigure}{0.32\textwidth}
+\includegraphics[width=\linewidth]{figures/ml-all-assets-all-dataset/ml-results-S2_D2_th90_origin7h_dest7h/S2_D2_th90_origin7h_dest7h_fi_top10}
+\caption{th = 90}
+\end{subfigure}
+
+\caption{\textit{Features importance} sur la base de la comparaison des seuils de retard pour le \textit{dataset} D2 avec fenêtre météo 7h/7h (pour l'ensemble du jeu de données).}
+\label{fig:s2_thresholds_all_dataset}
+\end{figure}
+
+\subsection{Comparaison des jeux de données}
+
+\begin{figure}[H]
+\centering
+
+\begin{subfigure}{0.45\textwidth}
+\includegraphics[width=\linewidth]{figures/ml-all-assets-1-month/ml-results-S3_D1_th60_origin7h_dest7h/S3_D1_th60_origin7h_dest7h_fi_top10}
+\caption{Dataset D1}
+\end{subfigure}
+\begin{subfigure}{0.45\textwidth}
+\includegraphics[width=\linewidth]{figures/ml-all-assets-1-month/ml-results-S3_D3_th60_origin7h_dest7h/S3_D3_th60_origin7h_dest7h_fi_top10}
+\caption{Dataset D3}
+\end{subfigure}
+
+\caption{\textit{Features importance} sur la base de la comparaison des \textit{datasets} avec \textit{origin}=7h et \textit{dest}=7h, seuil \textit{th}=60 (pour le mois de Janvier 2012).}
+\label{fig:s3_datasets_1_month}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+
+\begin{subfigure}{0.45\textwidth}
+\includegraphics[width=\linewidth]{figures/ml-all-assets-all-dataset/ml-results-S3_D1_th60_origin7h_dest7h/S3_D1_th60_origin7h_dest7h_fi_top10}
+\caption{Dataset D1}
+\end{subfigure}
+\begin{subfigure}{0.45\textwidth}
+\includegraphics[width=\linewidth]{figures/ml-all-assets-all-dataset/ml-results-S3_D3_th60_origin7h_dest7h/S3_D3_th60_origin7h_dest7h_fi_top10}
+\caption{Dataset D3}
+\end{subfigure}
+
+\caption{\textit{Features importance} sur la base de la comparaison des \textit{datasets}  avec \textit{origin}=7h et \textit{dest}=7h, seuil \textit{th}=60 (pour l'ensemble du jeu de données).}
+\label{fig:s3_datasets_all_dataset}
+\end{figure}
+
+\subsection{Analyse quantitative des données sur un mois}
+
+\subsubsection{Comparaison des jeux de données}
+
+Une comparaison directe entre les jeux D1 à D4 met en évidence des différences de performance notables. Le jeu D1 présente des résultats élevés, avec un AUC ROC voisin de 0.88 dans les meilleures configurations. Le jeu D2 offre toutefois les performances les plus élevées, atteignant des AUC ROC compris entre 0.887 et 0.889, combinés à une précision et un rappel bien équilibrés. 
+
+Le jeu D3 présente des performances intermédiaires, systématiquement inférieures à celles de D1 et D2. Le jeu D4 constitue le cas le plus difficile, avec un AUC ROC autour de 0.72--0.73, suggérant une plus forte hétérogénéité, un bruit accru ou un déséquilibre plus marqué des classes.
+
+Ainsi, le dataset D2 doit être considéré comme la référence pour les analyses avancées ou les optimisations futures.
+
+\subsubsection{Influence du seuil de retard}
+
+Le seuil de retard \textit{th}, utilisé pour définir la classe positive, influence fortement l'équilibre entre précision et rappel. L'analyse est effectuée sous les fenêtres météorologiques identifiées comme optimales (\textit{originHours = 7h}, \textit{destHours = 7h}).
+
+\paragraph{Tendances principales}
+
+\begin{itemize}
+    \item Un seuil faible (\textit{th = 15}) augmente la fréquence de la classe positive, entraînant une diminution de la précision et du pouvoir discriminant global.
+    \item Les seuils \textit{th = 30} et \textit{th = 45} offrent les compromis les plus efficaces, avec des AUC ROC proches de 0.887 et une AUC PR pouvant atteindre 0.899.
+    \item Le seuil \textit{th = 90}, associé aux retards les plus importants, maximise le rappel (jusqu'à 0.86), au prix d'une diminution modérée de la précision.
+\end{itemize}
+
+\paragraph{Interprétation}
+
+Le choix du seuil dépend directement de l'objectif opérationnel :
+\begin{itemize}
+    \item pour maximiser simultanément précision et stabilité, les seuils \textit{th = 30} et \textit{th = 45} sont recommandés ;
+    \item pour privilégier la détection des retards importants et maximiser le rappel, le seuil \textit{th = 90} est plus adapté.
+\end{itemize}
+
+\subsubsection{Influence des fenêtres temporelles météorologiques}
+
+Les paramètres \textit{originHours} et \textit{destHours} déterminent la profondeur temporelle de l'historique météorologique utilisée lors de la prédiction. Leur influence est notable.
+
+\paragraph{Impact de \textit{destHours}}
+
+En fixant \textit{originHours} à 0, l'analyse montre :
+\begin{itemize}
+    \item des performances faibles pour des fenêtres nulles ou trop courtes (AUC ROC < 0.79) ;
+    \item une amélioration progressive jusqu'à \textit{destHours = 5h}, où l'AUC ROC atteint un maximum ;
+    \item une stagnation ou une légère dégradation pour des valeurs supérieures, suggérant l'introduction de bruit.
+\end{itemize}
+
+\paragraph{Impact de \textit{originHours}}
+
+En fixant \textit{destHours} à 0, la performance augmente régulièrement jusqu'à environ \textit{originHours = 7h}, où l'AUC ROC atteint environ 0.83. Au-delà de cette valeur, les gains deviennent marginaux, indiquant un plateau de performance.
+
+\paragraph{Fenêtres symétriques étendues}
+
+La configuration \textit{originHours = 7h} et \textit{destHours = 7h} constitue la combinaison la plus performante observée. Elle permet d'atteindre un AUC ROC compris entre 0.876 et 0.888 selon le seuil examiné, tout en améliorant conjointement la précision, le rappel, l'AUC PR et l'accuracy. Cette configuration semble combiner une richesse d'information suffisante avec une limitation du bruit inutile.
+
+\subsubsection{Synthèse des recommandations}
+
+Les conclusions suivantes peuvent être tirées de l'ensemble des expériences conduites sur un mois :
+
+\begin{itemize}
+    \item \textbf{Jeu de données recommandé :} le dataset D2, en raison de ses performances supérieures et de sa stabilité.
+    \item \textbf{Fenêtres météorologiques recommandées :} la configuration \textit{originHours = 7h}, \textit{destHours = 7h}, qui maximise la qualité prédictive tout en restant raisonnable en termes de complexité.
+    \item \textbf{Choix du seuil de retard :}
+    \begin{itemize}
+        \item les seuils \textit{th = 30} et \textit{th = 45} constituent les solutions équilibrées pour la plupart des usages ;
+        \item le seuil \textit{th = 90} devient pertinent lorsqu'il est essentiel de maximiser le rappel pour détecter les retards importants.
+    \end{itemize}
+\end{itemize}
+
+Sur la base de cette analyse, abordons à présent l'étude des résultats sur l'ensemble du jeu de données.
+
+\subsection{Analyse quantitative des données sur l'ensemble du \textit{dataset}}
+
+L'exploitation des importances de variables sur l'ensemble du jeu de données permet d'observer des tendances plus robustes que celles dérivées d'un mois isolé. En agrégeant deux années complètes, les modèles capturent mieux la structure temporelle, saisonnière et opérationnelle du trafic aérien. Les conclusions suivantes synthétisent les contributions des différentes familles de variables : opérations de vol, temporalité, météo et interactions spatio-temporelles.
+
+\subsubsection{Rôle central des variables opérationnelles}
+
+Comme dans l'analyse mensuelle, les variables directement liées au vol demeurent les plus déterminantes dans la prédiction des retards. En particulier, les résultats montrent systématiquement que les variables \textit{dest\_id\_idx} et \textit{origin\_id\_idx} occupent une place majeure dans la prédiction du retard.
+
+\subsubsection{Importance des variables temporelles}
+
+Contrairement au cas d'un mois isolé, où les variables temporelles (mois, année, jour) n'avaient qu'un rôle marginal, le passage à un jeu de données couvrant deux années révèle (cf. figures \ref{fig:baseline_1_month} et \ref{fig:baseline_all_dataset}):
+
+\begin{itemize}
+\item une \textbf{progression notable de l'importance de la variable mois} (\textit{month\_idx}), reflétant les effets saisonniers ;
+\item une émergence de la variable année, qui contribue modestement mais systématiquement, en raison des différences structurelles entre 2012 et 2013 (trafic, météo, politique opérationnelle) ;
+\end{itemize}
+
+Ainsi, la temporalité devient un facteur discriminant dès lors que l'échantillon couvre des cycles longs. Ces résultats confirment que l'analyse sur un seul mois occultait des effets structurels pourtant bien présents à l'échelle du \textit{dataset} complet.
+
+\subsubsection{Influence des variables météorologiques}
+
+La comparaison des \textit{features importances} obtenues sur un mois (cf. figure \ref{subfig:S1_origin7h_dest7h_D2_th60_fi_top10_1_month}) et sur l'ensemble du jeu de données (cf. figure \ref{subfig:S1_origin7h_dest7h_D2_th60_fi_top10_all_dataset}) met en évidence une montée significative du rôle des variables météorologiques lorsque la période d'apprentissage est étendue. Sur un mois, seules les mesures moyennes de vent, de visibilité et de température apparaissent parmi les variables les plus importantes, tandis que leur poids reste modéré. En revanche, sur l'ensemble du \textit{dataset}, les mêmes variables gagnent en importance relative et s'enrichissent de contributions supplémentaires liées aux phénomènes météorologiques plus rares (tels que les orages ou les variations d'altimètre). Cette évolution s'explique par une variabilité météorologique beaucoup plus large sur deux années, permettant au modèle de mieux capturer l'impact réel des conditions atmosphériques sur les retards.
+
+
+\subsection{Conclusion}
+
+La comparaison des \textit{features importances} obtenues sur un mois et sur l'ensemble du jeu de données montre une cohérence globale dans la structure des facteurs explicatifs, tout en révélant certains enrichissements lorsque la période analysée s'élargit. Dans les deux cas, les variables structurelles liées au vol demeurent les plus contributives, confirmant leur rôle central et stable dans la modélisation du retard. Les variables météorologiques courantes, notamment la visibilité, la vitesse du vent et la température, conservent également un poids similaire entre les deux échelles temporelles, ce qui traduit leur influence robuste sur la régularité des opérations aériennes.
+
+L'analyse sur l'ensemble du \textit{dataset} met toutefois en lumière une montée progressive de l'importance de certaines variables météorologiques plus fines, telles que les indicateurs d'orages (\textit{o\_has\_ts}) comme en témoigne la figure \ref{subfig:S1_origin7h_dest7h_D2_th60_fi_top10_all_dataset}. Leur rôle apparaît faible ou marginal sur un mois isolé, où la variabilité atmosphérique est naturellement limitée, mais devient significatif lorsque deux années complètes de données sont considérées. Enfin, l'émergence de la variable \textit{month\_idx} dans le classement des importances confirme la présence d'effets saisonniers qui ne peuvent être révélés par une analyse mensuelle.
+
+Ainsi, les résultats sur l'ensemble du \textit{dataset} restent en adéquation avec ceux obtenus sur un mois tout en offrant une vision plus complète : la structure générale des importances est préservée, mais enrichie par des effets météorologiques et saisonniers qui ne se manifestent qu'à plus grande échelle temporelle.
+
+\newpage
+
+\section{Configuration Spark}
+
+Cette section présente la manière dont, au cours de développements, ont été suivis les exécutions de la \textit{pipeline} Spark et la manière dont a été généré la configuration déployée sur le \textit{cluster}.
+
+\subsection{Observation expérimentale : hétérogénéité des durées d'exécution}
+
+
+Afin de comprendre les raisons des temps d'exécution anormalement élevés de la \textit{pipeline}, nous avons d'abord examiné les logs générés par Spark. L'extrait du Listing~\ref{lst:stage-skew-0} met en évidence une situation particulièrement critique : certaines tâches atteignaient plus de sept millions de millisecondes, soit environ deux heures d'exécution, alors que d'autres se terminent en quelques secondes.
+
+Une telle disparité, allant d'un facteur $1$ à plus de $10^3$, révèle un phénomène de \emph{data skew} sévère. En d'autres termes, plusieurs partitions d'un \textit{stage} contiennent un volume de données sans commune mesure avec celui des autres partitions, ce qui surcharge un nombre très restreint d'\textit{executors}. Comme Spark ne peut terminer un stage que lorsque toutes les tâches sont terminées, ces \textit{tasks} extrêmement longues deviennent le goulot d'étranglement de l'ensemble du \textit{pipeline}.
+
+\begin{lstlisting}[style=sparklog, caption={Extrait des logs Spark mettant en évidence le problème initial de skew}, label=lst:stage-skew-0]
+INFO  [SUBMIT] com.emiasd.flight.Main$ - [SparkStage] Stage 4 progress: 4/50 tasks - partition 3 finished on 10.1.4.81 in 4235654 ms
+INFO  [SUBMIT] com.emiasd.flight.Main$ - [SparkStage] Stage 4 progress: 5/50 tasks - partition 1 finished on 10.1.4.85 in 4335062 ms
+INFO  [SUBMIT] com.emiasd.flight.Main$ - [SparkStage] Stage 4 progress: 6/50 tasks - partition 4 finished on 10.1.4.83 in 139 ms
+INFO  [SUBMIT] com.emiasd.flight.Main$ - [SparkStage] Stage 4 progress: 7/50 tasks - partition 6 finished on 10.1.4.82 in 4435000 ms
+INFO  [SUBMIT] com.emiasd.flight.Main$ - [SparkStage] Stage 4 progress: 8/50 tasks - partition 5 finished on 10.1.4.83 in 465062 ms
+INFO  [SUBMIT] com.emiasd.flight.Main$ - [SparkStage] Stage 4 progress: 9/50 tasks - partition 7 finished on 10.1.4.85 in 104 ms
+INFO  [SUBMIT] com.emiasd.flight.Main$ - [SparkStage] Stage 4 progress: 10/50 tasks - partition 8 finished on 10.1.4.84 in 152 ms
+\end{lstlisting}
+
+Remarquons que sur le code source \ref{lst:stage-skew-0} sont indiqués les adresses ip des différents \textit{executors} du \textit{cluster}. En local, \textit{Spark} instancie des \textit{threads} au sein d'une \textit{Java Virtual Machine} (\textit{JVM}) et les identifiants sont identiques (cf. extrait des logs \ref{lst:stage-JVM}).
+
+\begin{lstlisting}[style=sparklog, caption={Extrait des logs Spark sur une \textit{JVM} avec identifiant d'\textit{executor} unique.}, label=lst:stage-JVM]
+INFO  [SUBMIT] com.emiasd.flight.Main$ - [SparkStage] Stage 4 progress: 4/50 tasks - partition 3 finished on c2a0fd80c39c in 884 ms
+INFO  [SUBMIT] com.emiasd.flight.Main$ - [SparkStage] Stage 4 progress: 5/50 tasks - partition 1 finished on c2a0fd80c39c in 118 ms
+INFO  [SUBMIT] com.emiasd.flight.Main$ - [SparkStage] Stage 4 progress: 6/50 tasks - partition 4 finished on c2a0fd80c39c in 139 ms
+INFO  [SUBMIT] com.emiasd.flight.Main$ - [SparkStage] Stage 4 progress: 7/50 tasks - partition 6 finished on c2a0fd80c39c in 149 ms
+INFO  [SUBMIT] com.emiasd.flight.Main$ - [SparkStage] Stage 4 progress: 8/50 tasks - partition 5 finished on c2a0fd80c39c in 152 ms
+INFO  [SUBMIT] com.emiasd.flight.Main$ - [SparkStage] Stage 4 progress: 9/50 tasks - partition 7 finished on c2a0fd80c39c in 104 ms
+INFO  [SUBMIT] com.emiasd.flight.Main$ - [SparkStage] Stage 4 progress: 10/50 tasks - partition 8 finished on c2a0fd80c39c in 152 ms
+\end{lstlisting}
+
+\begin{definition}[Skew]
+On appelle \emph{skew} une situation dans laquelle une partition contient un volume de données significativement plus important que les autres. Si l'on note $s_i$ la taille mémoire de la partition $i$, une partition est considérée comme skewée si :
+\[
+    s_i > \alpha \cdot \overline{s},
+\]
+où $\overline{s}$ désigne la taille moyenne des partitions et $\alpha > 1$ un facteur de disproportion.
+\end{definition}
+
+Dans notre cas, certaines partitions dépassaient la valeur $\alpha = 50$, ce qui explique que la durée totale du stage était dominée par une ou deux tâches extrêmes.
+
+Cet état de fait nous a poussé à ajouter des lignes de logs par l'intermédiaire de la méthode \verb|registerSparkProgressLogger| présentée dans le code source \ref{lst:registerSparkProgressLogger} pour étoffer la compréhension du \textit{pipeline} et vérifier de la bonne avancée de traitements.
+
+\begin{lstlisting}[
+    language=Scala,
+    caption={Méthode \texttt{registerSparkProgressLogger} du fichier \texttt{Main.scala}},
+    label=lst:registerSparkProgressLogger
+]
+private def registerSparkProgressLogger(spark: SparkSession): Unit =
+  if (sparkListenerRegistered.compareAndSet(false, true)) {
+    val stageMeta     = new ConcurrentHashMap[Int, (String, Int)]()
+    val stageCounters = new ConcurrentHashMap[Int, AtomicInteger]()
+
+    spark.sparkContext.addSparkListener(new SparkListener {
+
+      override def onStageSubmitted(
+        stageSubmitted: SparkListenerStageSubmitted
+      ): Unit = {
+        val info = stageSubmitted.stageInfo
+        stageMeta.put(info.stageId, (info.name, info.numTasks))
+        stageCounters.put(info.stageId, new AtomicInteger(0))
+        logger.info(
+          s"[SparkStage] Stage ${info.stageId} '${info.name}' started with ${info.numTasks} tasks"
+        )
+      }
+
+      override def onTaskEnd(taskEnd: SparkListenerTaskEnd): Unit =
+        Option(stageCounters.get(taskEnd.stageId)).foreach { counter =>
+          val done  = counter.incrementAndGet()
+          val total = stageMeta.getOrDefault(taskEnd.stageId, ("?", -1))._2
+          logger.info(
+            s"[SparkStage] Stage ${taskEnd.stageId} progress: $done/$total tasks - " +
+            s"partition ${taskEnd.taskInfo.index} finished on ${taskEnd.taskInfo.host} in ${taskEnd.taskInfo.duration} ms"
+          )
+        }
+
+      override def onStageCompleted(
+        stageCompleted: SparkListenerStageCompleted
+      ): Unit = {
+        val info = stageCompleted.stageInfo
+        val durationMs =
+          (for {
+            start <- info.submissionTime
+            end   <- info.completionTime
+          } yield end - start).getOrElse(-1L)
+
+        logger.info(
+          s"[SparkStage] Stage ${info.stageId} '${info.name}' completed in ${durationMs} ms"
+        )
+
+        stageCounters.remove(info.stageId)
+        stageMeta.remove(info.stageId)
+      }
+    })
+  }
+\end{lstlisting}.
+
+\subsection{Adaptation au \textit{cluster} et choix du nombre de partitions}
+
+Le \textit{cluster} présente la configuration suivante :
+\[
+    C = 18 \text{ exécutors}, \quad
+    P = 4 \text{ cœurs par exécutors}, \quad
+    T = C \times P = 72 \text{ cœurs parallèles}.
+\]
+
+Une règle courante d'optimisation dans les systèmes distribués consiste à prévoir entre $2$ et $4$ partitions par cœur, afin de garantir :
+\begin{itemize}
+    \item une bonne parallélisation ;
+    \item un chevauchement des tâches permettant de masquer les latences ;
+    \item une répartition homogène des charges.
+\end{itemize}
+
+Ainsi, le nombre optimal de partitions $k$ peut être exprimé par :
+\[
+    k = \gamma \cdot T,
+\]
+avec $\gamma \in [2,4]$. En choisissant $\gamma = 3$, nous obtenons :
+\[
+    k = 3 \times 72 = 216.
+\]
+
+La configuration choisie a donc été soigneusement choisie pour garantir une exécution optimale.
+
+\newpage
+
+\begin{lstlisting}[
+    language={},                   % ignore la coloration par langage
+    basicstyle=\ttfamily\small,   % texte simple
+    keywordstyle=\ttfamily\small, % annule coloration keywords
+    identifierstyle=\ttfamily\small,
+    commentstyle=\ttfamily\small, % annule coloration commentaires
+    stringstyle=\ttfamily\small,  % annule coloration chaînes
+    emphstyle=\ttfamily\small,
+    caption=Configuration déployée sur le \textit{cluster}, 
+    label=lst:cluster_conf
+]
+# ========================================
+#   CLUSTER & DEPLOIEMENT
+# ========================================
+spark.master                          spark://vmhadoopmaster.srv.lamsade.dauphine.fr:7077
+spark.app.config                      /opt/cephfs/users/students/p6emiasd2025/aduvignac-rosa/workspace/flight/conf/application.conf
+spark.local.dir                       /opt/cephfs/users/students/p6emiasd2025/aduvignac-rosa/workspace/flight/spark-local
+
+# ========================================
+#   DRIVER
+# ========================================
+spark.driver.memory                   16g
+spark.driver.extraJavaOptions         -Dfile.encoding=UTF-8 -Dlog4j.configuration=/opt/cephfs/users/students/p6emiasd2025/aduvignac-rosa/workspace/flight/conf/log4j2.properties
+
+# ========================================
+#   EXECUTORS (Optimisé pour 8 Workers @ 64GB)
+# ========================================
+spark.executor.instances              16
+spark.executor.cores                  4
+spark.executor.memory                 28g
+spark.executor.memoryOverhead         3072
+spark.executor.extraJavaOptions       -Dfile.encoding=UTF-8 -Dlog4j.configuration=/opt/cephfs/users/students/p6emiasd2025/aduvignac-rosa/workspace/flight/conf/log4j2.properties
+
+# ========================================
+#   SERIALIZATION
+# ========================================
+spark.serializer                      org.apache.spark.serializer.KryoSerializer
+spark.kryoserializer.buffer           64m
+spark.kryoserializer.buffer.max       1024m
+
+# ========================================
+#   NETWORK & HEARTBEAT
+# ========================================
+spark.network.timeout                 600s
+spark.executor.heartbeatInterval      30s
+
+# ========================================
+#   ADAPTIVE QUERY EXECUTION (AQE)
+# ========================================
+spark.sql.adaptive.enabled                    true
+spark.sql.adaptive.coalescePartitions.enabled true
+spark.sql.adaptive.localShuffleReader.enabled true
+spark.sql.adaptive.advisoryPartitionSizeInBytes 128MB
+spark.sql.adaptive.skewJoin.enabled           true
+spark.sql.adaptive.skewJoin.skewedPartitionFactor 2
+spark.sql.adaptive.skewJoin.skewedPartitionThresholdInBytes 16MB
+
+# ========================================
+#   SHUFFLE & PARALLÉLISME
+# ========================================
+spark.sql.shuffle.partitions          400
+spark.default.parallelism             400
+spark.shuffle.compress                true
+spark.shuffle.spill.compress          true
+
+# ========================================
+#   GOLD PARAMS (custom)
+# ========================================
+spark.flight.gold.single.shuffle      true
+spark.flight.gold.single.coalesce     640
+spark.flight.gold.partitions          640
+spark.flight.gold.saltBuckets         96
+
+# ========================================
+#   I/O & FORMAT
+# ========================================
+spark.sql.files.maxRecordsPerFile     500000
+spark.sql.files.maxPartitionBytes     268435456
+spark.sql.autoBroadcastJoinThreshold  209715200
+spark.sql.join.preferSortMergeJoin    true
+
+# ========================================
+#   CACHE IN-MEMORY
+# ========================================
+spark.sql.inMemoryColumnarStorage.compressed  true
+spark.sql.inMemoryColumnarStorage.batchSize   20000
+\end{lstlisting}
+
+\newpage
+
+\section{\textit{Dockerisation} de l'application}
+
+Pour garantir un environnement d'exécution reproductible, isolé et portable pour l'ensemble de la \textit{pipeline} Spark, une image Docker personnalisée et à un orchestrateur \texttt{docker-compose} a été mis en place de sorte à rendre possible le déploiement d'un cluster Spark complet (master, worker, submitter) de manière cohérente et automatisée.
+
+\subsection{Construction de l'image Docker}
+
+L'image applicative repose sur une base Spark préconfigurée :
+
+\begin{lstlisting}[
+    language={},                   % ignore la coloration par langage
+    basicstyle=\ttfamily\small,   % texte simple
+    keywordstyle=\ttfamily\small, % annule coloration keywords
+    identifierstyle=\ttfamily\small,
+    commentstyle=\ttfamily\small, % annule coloration commentaires
+    stringstyle=\ttfamily\small,  % annule coloration chaînes
+    emphstyle=\ttfamily\small,
+    caption=Base de l'image Docker, 
+    label=lst:docker_image
+]
+FROM ghcr.io/osekoo/spark:3.5
+\end{lstlisting}
+
+À partir de cette base, l'image ajoute le JAR de l'application Scala, obtenue par l'intermédiaire de la commande \verb|sbt clean assembly|,  les scripts utilitaires, ainsi que les fichiers de configuration nécessaires. Les principales instructions sont illustrées ci-dessous :
+
+\begin{lstlisting}[
+    language={},                   % ignore la coloration par langage
+    basicstyle=\ttfamily\small,   % texte simple
+    keywordstyle=\ttfamily\small, % annule coloration keywords
+    identifierstyle=\ttfamily\small,
+    commentstyle=\ttfamily\small, % annule coloration commentaires
+    stringstyle=\ttfamily\small,  % annule coloration chaînes
+    emphstyle=\ttfamily\small,
+    caption=Commandes de l'image Docker, 
+    label=lst:docker_instructions
+]
+COPY flight-assembly.jar /app/flight-assembly.jar
+COPY run-app.sh /app/run-app.sh
+COPY spark-submit.sh /app/spark-submit.sh
+
+ENV MAIN_CLASS=com.emiasd.flight.Main \
+    SPARK_CONFIG_PATH=/opt/spark/conf/spark-submit.local.conf
+
+CMD ["tail", "-f", "/dev/null"]
+\end{lstlisting}
+
+L'image est ainsi autonome : elle contient tout le nécessaire pour exécuter le pipeline, les données et configurations spécifiques étant montées dynamiquement via des volumes.
+
+\subsection{Orchestration avec \texttt{docker-compose}}
+
+Le fichier \texttt{docker-compose.yml} décrit un cluster Spark composé de trois services :
+\begin{itemize}
+    \item \textbf{spark-master} : nœud maître gérant l"ordonnancement ;
+    \item \textbf{spark-worker} : nœud d"exécution ;
+    \item \textbf{spark-submit} : conteneur dédié au lancement des jobs Spark.
+\end{itemize}
+
+\begin{lstlisting}[
+    language={},                   % ignore la coloration par langage
+    basicstyle=\ttfamily\small,   % texte simple
+    keywordstyle=\ttfamily\small, % annule coloration keywords
+    identifierstyle=\ttfamily\small,
+    commentstyle=\ttfamily\small, % annule coloration commentaires
+    stringstyle=\ttfamily\small,  % annule coloration chaînes
+    emphstyle=\ttfamily\small,
+    caption=Présentation du \texttt{docker-compose.yml}, 
+    label=lst:docker-compose
+]
+services:
+  spark-master:
+    image: ghcr.io/auduvignac/flight:latest
+    environment:
+      SPARK_MODE: master
+      ROLE: MASTER
+    ports:
+      - "8080:8080"
+      - "7077:7077"
+
+  spark-worker:
+    image: ghcr.io/auduvignac/flight:latest
+    environment:
+      SPARK_MODE: worker
+      ROLE: WORKER
+
+  spark-submit:
+    image: ghcr.io/auduvignac/flight:latest
+    environment:
+      SPARK_MODE: submit
+      ROLE: SUBMIT
+    command: ["tail", "-f", "/dev/null"]
+\end{lstlisting}
+
+Les volumes montés permettent de partager \texttt{/app/data}, les sorties Delta et les fichiers de configuration sans reconstruire l'image.  
+
+\subsection{Scripts d'exécution}
+
+Deux scripts facilitent l'utilisation de l'environnement dockerisé.
+
+\subsubsection{\texttt{run-app.sh}}
+
+Ce script agit comme une interface simplifiée pour démarrer le cluster et exécuter un job Spark :
+
+\begin{lstlisting}[
+    language={},                   % ignore la coloration par langage
+    basicstyle=\ttfamily\small,   % texte simple
+    keywordstyle=\ttfamily\small, % annule coloration keywords
+    identifierstyle=\ttfamily\small,
+    commentstyle=\ttfamily\small, % annule coloration commentaires
+    stringstyle=\ttfamily\small,  % annule coloration chaînes
+    emphstyle=\ttfamily\small,
+    caption=Extrait du script run-app.sh, 
+    label=lst:run-app
+]
+docker compose up -d
+./spark-submit.sh --stage="$STAGE" $EXTRA_ARGS
+\end{lstlisting}
+
+Il masque la complexité du cluster derrière une commande unique.
+
+\subsubsection{\texttt{spark-submit.sh}}
+
+Ce script encapsule l'appel à \texttt{spark-submit} :
+
+\begin{lstlisting}[
+    language={},                   % ignore la coloration par langage
+    basicstyle=\ttfamily\small,   % texte simple
+    keywordstyle=\ttfamily\small, % annule coloration keywords
+    identifierstyle=\ttfamily\small,
+    commentstyle=\ttfamily\small, % annule coloration commentaires
+    stringstyle=\ttfamily\small,  % annule coloration chaînes
+    emphstyle=\ttfamily\small,
+    caption=Commande spark-submit utilisée, 
+    label=lst:spark-submit
+]
+spark-submit \
+  --properties-file "$SPARK_CONF" \
+  --class "$MAIN_CLASS" \
+  "$JAR" \
+  --stage="$STAGE" \
+  $EXTRA_ARGS
+\end{lstlisting}
+
+Cette abstraction garantit une configuration homogène pour toutes les exécutions.
+
+\newpage
+
+\subsection{Bénéfices de la \textit{dockerisation}}
+
+La Table~\ref{tab:docker-benefits} résume les principaux avantages introduits par cette architecture dockerisée.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{|p{4cm}|p{9cm}|}
+\hline
+\textbf{Aspect} & \textbf{Avantage} \\ \hline
+Reproductibilité & Même version de Spark, même configuration et même JAR garantissant des résultats identiques. \\ \hline
+Portabilité & Exécution possible sur toute machine disposant de Docker. \\ \hline
+Isolation & L'environnement Spark reste indépendant du système hôte. \\ \hline
+Facilité de déploiement & Démarrage complet du \textit{cluster} via \texttt{docker compose up -d}. \\ \hline
+Scalabilité locale & Ajout de workers via \texttt{docker compose up --scale spark-worker=N}. \\ \hline
+Séparation des rôles & Master, workers et submitter clairement découpés. \\ \hline
+\end{tabular}
+\caption{Principaux bénéfices de la \textit{dockerisation} du projet.}
+\label{tab:docker-benefits}
+\end{table}
+
+La \textit{dockerisation} constitue ainsi un élément essentiel du projet, garantissant la cohérence des expérimentations, leur portabilité et une facilité d'exécution indispensable pour un pipeline distribuable à grande échelle mais également en déploiement continu.
+
+\newpage
+
+\section{Intégration Continue et Exécution Distribuée avec GitHub Actions}
+
+L’infrastructure du projet s’appuie également sur une chaîne CI/CD complète reposant sur GitHub Actions. 
+Cette chaîne permet d’automatiser la construction du code Scala, la génération de l’image Docker Spark, 
+ainsi que l’exécution distribuée de la \textit{pipeline} (\textit{Bronze}, \textit{Silver}, \textit{Gold} et \textit{Machine Learning}) au sein même des conteneurs. 
+L’ensemble est orchestré autour de l’image Docker personnalisée 
+\texttt{ghcr.io/auduvignac/flight:latest}, construite et publiée automatiquement lors des commits.
+
+\subsection{Organisation générale du workflow}
+
+Le workflow CI/CD est défini dans le fichier \texttt{ci.yml} et s'articule en plusieurs étapes successives :
+
+\begin{enumerate}
+    \item \textbf{Préparation du dataset} : téléchargement, extraction et mise à disposition en tant qu'\textit{artifact} ;
+    \item \textbf{Compilation Scala et génération du JAR} : vérification de la qualité du code, compilation stricte, tests unitaires et construction de l’assembly JAR ;
+    \item \textbf{Construction et publication de l'image Docker} : intégration du JAR dans l'image puis \textit{push} automatique vers GitHub Container Registry ;
+    \item \textbf{Exécution de la \textit{pipeline} Spark dans un conteneur} : lancement des étapes Bronze, Silver, Gold et ML directement au sein du \textit{runtime} Spark \textit{dockerisé} ;
+    \item \textbf{Export des résultats} : analyses, métriques et tables Delta sont systématiquement publiées comme artifacts GitHub ;
+\end{enumerate}
+
+Cette structuration permet une séparation claire entre les étapes de \textit{build}, les opérations de données et les expérimentations.
+
+\subsection{Construction automatique de l’image Docker}
+
+Une fois le JAR construit, l’étape \textit{docker-build} utilise la commande suivante pour produire et publier l’image :
+
+\begin{lstlisting}[
+    language={},                   % ignore la coloration par langage
+    basicstyle=\ttfamily\small,   % texte simple
+    keywordstyle=\ttfamily\small, % annule coloration keywords
+    identifierstyle=\ttfamily\small,
+    commentstyle=\ttfamily\small, % annule coloration commentaires
+    stringstyle=\ttfamily\small,  % annule coloration chaînes
+    emphstyle=\ttfamily\small,
+    caption=Construction et publication automatisée de l'image Docker., 
+    label=lst:construction et publication image docker
+]
+IMAGE_NAME=ghcr.io/auduvignac/flight:latest
+docker build -f Dockerfile.custom -t $IMAGE_NAME .
+docker push $IMAGE_NAME
+\end{lstlisting}
+
+Ainsi, chaque commit sur la branche principale génère une nouvelle image reproductible, embarquant le code Scala et les scripts d'exécution de la \textit{pipeline}.
+
+Par ailleurs, l'image \texttt{ghcr.io/auduvignac/flight:latest} est à mettre en lien avec celle décrite dans le fichier \texttt{docker-compose.yml} (cf. code source \ref{lst:docker-compose}) puisque c'est celle-ci qui sera utilisée en \textit{CI} et en local pour l'exécution de la \textit{pipeline}.
+
+\subsection{Exécution de la \textit{pipeline} Spark dans GitHub Actions}
+
+Les étapes Bronze, Silver, Gold et ML exploitent directement cette image en utilisant la directive
+\texttt{container:}.  
+Cela permet de reproduire dans GitHub Actions exactement le même environnement Spark que celui utilisé en local via Docker Compose.
+
+\begin{lstlisting}[
+    language={},                   % ignore la coloration par langage
+    basicstyle=\ttfamily\small,   % texte simple
+    keywordstyle=\ttfamily\small, % annule coloration keywords
+    identifierstyle=\ttfamily\small,
+    commentstyle=\ttfamily\small, % annule coloration commentaires
+    stringstyle=\ttfamily\small,  % annule coloration chaînes
+    emphstyle=\ttfamily\small,
+    caption=Exécution d'un job Spark dans GitHub Actions., 
+    label=lst:execution job github
+]
+container:
+  image: ghcr.io/auduvignac/flight:latest
+
+steps:
+  - uses: actions/checkout@v4
+  - name: Run Bronze stage
+    run: ./run-app.sh --stage=bronze --local --persist
+\end{lstlisting}
+
+Le script \texttt{run-app.sh}, embarqué dans l'image Docker, appelle ensuite \texttt{spark-submit} à l’intérieur du conteneur, garantissant une exécution strictement identique à l'environnement local.
+
+\subsection{Gestion des données et des artifacts}
+
+Afin de découpler les étapes de la \textit{pipeline}, les données intermédiaires sont systématiquement stockées sous forme d'artifacts GitHub :
+
+\begin{itemize}
+    \item le \textit{dataset} brut (\textit{artifact} \textit{dataset}) ;
+    \item les tables \textit{Bronze}, \textit{Silver} ou \textit{Gold} au format Delta ;
+    \item les analyses générées par le code Scala ou par les scripts Python.
+\end{itemize}
+
+Par exemple, après l'étape \textit{Bronze}, les fichiers Delta sont conservés pour être réutilisés par les étapes Silver et Gold sans nécessiter une ré-exécution complète de la \textit{pipeline}.
+
+\subsection{Exécution matricielle des expériences}
+
+Les études expérimentales (variation du seuil \texttt{th}, variation du dataset \texttt{D1--D4}, 
+variation de l'horizon temporel côté origine ou destination) sont automatisées via un \textit{matrix strategy}.
+
+\begin{lstlisting}[
+    language={},                   % ignore la coloration par langage
+    basicstyle=\ttfamily\small,   % texte simple
+    keywordstyle=\ttfamily\small, % annule coloration keywords
+    identifierstyle=\ttfamily\small,
+    commentstyle=\ttfamily\small, % annule coloration commentaires
+    stringstyle=\ttfamily\small,  % annule coloration chaînes
+    emphstyle=\ttfamily\small,
+    caption=Exemple d'exécution matricielle dans l'étape ML., 
+    label=lst:execution matricielle ML
+]
+strategy:
+  matrix:
+    exp:
+      - { ds: "D2", th: 60, origin: 7, dest: 7, tag: "S1_origin7h_dest7h_D2_th60" }
+      - { ds: "D2", th: 15, origin: 7, dest: 7, tag: "S2_D2_th15_origin7h_dest7h" }
+
+run: |
+  ./run-app.sh \
+    --stage=ml --local --persist \
+    --ds=${{ matrix.exp.ds }} \
+    --th=${{ matrix.exp.th }} \
+    --originHours=${{ matrix.exp.origin }} \
+    --destHours=${{ matrix.exp.dest }}
+\end{lstlisting}
+
+Cette approche permettant ainsi d'exécuter en parallèle l'ensemble des apprentissage.
+
+\newpage
+
+\subsection{Avantages de la CI/CD pour le projet}
+
+La Table~\ref{tab:ci-benefits} résume les apports principaux de cette architecture CI/CD.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{|p{4cm}|p{9cm}|}
+\hline
+\textbf{Aspect} & \textbf{Bénéfice} \\ \hline
+Reproductibilité & Environnement Spark identique en local et en CI via l'image Docker unique. \\ \hline
+Automatisation & Le pipeline complet peut être exécuté automatiquement à chaque commit. \\ \hline
+Séparation des étapes & Build, ingestion, préparation, jointures et ML sont isolés et auditables. \\ \hline
+Scalabilité & Les expérimentations ML sont parallélisées via la stratégie matricielle. \\ \hline
+Traçabilité & Toutes les sorties (Delta, analyses, graphes) sont publiées comme artifacts. \\ \hline
+Robustesse scientifique & Les expériences sont rejouables à l’identique sur n'importe quel runner GitHub. \\ \hline
+\end{tabular}
+\caption{Avantages principaux de l'intégration continue mise en place.}
+\label{tab:ci-benefits}
+\end{table}
+
+Ainsi, l'intégration continue assure une automatisation complète de la \textit{pipeline}, tout en renforçant la qualité, la reproductibilité et la fiabilité des expérimentations réalisées dans le cadre du projet.
+
+De plus, à l'issue de chaque exécution de la \textit{pipeline} un fichier au format html est généré regroupant l'ensemble des expériences : \url{https://auduvignac.github.io/flight/ml_report_all.html}. C'est sur cette base de travail que nous avons pu comparer les exécutions sur un mois et sur le jeu de données complet en garantissant l'absence de régression à chaque développement et optimisation.
+
+\newpage
+
+\section{Gestion des Logs et Monitoring}
+
+L'implémentation de la journalisation pour le processus Driver (\texttt{spark-submit}) repose sur un fichier de configuration au format classique Log4j 1.x properties (\texttt{log4j.properties}). Cette approche est souvent favorisée dans les environnements Apache Spark pour sa simplicité et sa compatibilité historique (\cite{stackoverflowLog4jSparkSubmit}, \cite{metriquesLogsSpark2018}).
+
+Ce fichier a pour objectif principal de filtrer le bruit émis par les dépendances tierces et les composants internes de Spark, tout en conservant une traçabilité complète de l'application elle-même.
+
+Le code source \ref{lst:log4j_properties} présente la configuration des \textit{appenders} et des \textit{loggers} utilisée pour le \textit{driver}. La méthodologie de gestion du fichier de configuration de journalisation est directement dérivée de la solution proposée par \cite{stackoverflowLog4jSparkSubmit}.
+
+\begin{lstlisting}[
+    language={},                   % ignore la coloration par langage
+    basicstyle=\ttfamily\small,   % texte simple
+    keywordstyle=\ttfamily\small, % annule coloration keywords
+    identifierstyle=\ttfamily\small,
+    commentstyle=\ttfamily\small, % annule coloration commentaires
+    stringstyle=\ttfamily\small,  % annule coloration chaînes
+    emphstyle=\ttfamily\small,
+    caption={Configuration Log4j 1.x du driver pour Spark (\texttt{log4j.properties})},
+    label=lst:log4j_properties
+]
+# ============================================
+# LOG4J 1.x CONFIGURATION - SPARK SUBMIT (Driver)
+# ============================================
+
+log4j.rootCategory=INFO, console, file
+log4j.logger.com.emiasd.flight=INFO
+
+# Meme bloc de filtres
+log4j.logger.org.apache.spark=WARN
+log4j.logger.org.apache.spark.scheduler=ERROR
+log4j.logger.org.apache.spark.storage=ERROR
+log4j.logger.org.apache.spark.executor=ERROR
+log4j.logger.org.apache.spark.deploy=ERROR
+log4j.logger.org.apache.spark.sql=ERROR
+log4j.logger.org.apache.spark.streaming=ERROR
+log4j.logger.org.apache.spark.ml=ERROR
+log4j.logger.org.apache.spark.graphx=ERROR
+log4j.logger.org.sparkproject=ERROR
+log4j.logger.org.sparkproject.jetty=ERROR
+log4j.logger.org.apache.hadoop=ERROR
+log4j.logger.org.apache.parquet=ERROR
+log4j.logger.org.apache.orc=ERROR
+log4j.logger.org.apache.arrow=ERROR
+log4j.logger.org.apache.kafka=ERROR
+log4j.logger.org.apache.zookeeper=ERROR
+log4j.logger.org.eclipse.jetty=ERROR
+log4j.logger.io.netty=ERROR
+
+# --- Console ---
+log4j.appender.console=org.apache.log4j.ConsoleAppender
+log4j.appender.console.target=System.out
+log4j.appender.console.layout=org.apache.log4j.PatternLayout
+log4j.appender.console.layout.ConversionPattern=[%d{HH:mm:ss}] %-5p [SUBMIT] %c - %m%n
+
+# --- Fichier ---
+log4j.appender.file=org.apache.log4j.RollingFileAppender
+log4j.appender.file.File=/opt/spark/logs/spark-submit.log
+log4j.appender.file.MaxFileSize=10MB
+log4j.appender.file.MaxBackupIndex=5
+log4j.appender.file.layout=org.apache.log4j.PatternLayout
+log4j.appender.file.layout.ConversionPattern=[%d{yyyy-MM-dd HH:mm:ss}] %-5p [SUBMIT] %c - %m%n
+\end{lstlisting}
+
+La configuration est référencée via l'option \texttt{-Dlog4j.configuration} dans le fichier \texttt{spark-conf} :
+
+\begin{lstlisting}[
+    language={},                   % ignore la coloration par langage
+    basicstyle=\ttfamily\small,   % texte simple
+    keywordstyle=\ttfamily\small, % annule coloration keywords
+    identifierstyle=\ttfamily\small,
+    commentstyle=\ttfamily\small, % annule coloration commentaires
+    stringstyle=\ttfamily\small,  % annule coloration chaînes
+    emphstyle=\ttfamily\small,
+    caption=Appel de la configuration log4j2.properties dans le fichier de configuration spark.conf,
+    label=lst:spark_conf_log4j
+]
+spark.driver.extraJavaOptions -Dfile.encoding=UTF-8 -Dlog4j.configuration=/opt/spark/conf/log4j2.properties
+spark.executor.extraJavaOptions -Dfile.encoding=UTF-8 -Dlog4j.configuration=/opt/spark/conf/log4j2.properties
+\end{lstlisting}
+
+\newpage
+
+\section{Hygiène de code}
+
+Pour garantir une hygiène de code optimale, essentielle à la robustesse des développements et à la maintenabilité à long terme, nous avons mis en place une stratégie d'automatisation. Cette approche repose sur l'exploitation de deux outils cruciaux pour l'écosystème Scala : Scalafmt et Scalafix. Le premier assure un formatage cohérent du code, tandis que le second gère les refactorisations et les corrections sémantiques automatiques, contribuant ainsi à la standardisation et à la qualité du code produit.
+
+
+\subsection{Scalafix : Contrôle sémantique et application des bonnes pratiques}
+
+Le fichier de configuration de Scalafix définit les règles de l'hygiène de code au-delà du simple style. Il vise à améliorer la qualité sémantique et la sécurité du code en interdisant les syntaxes considérées comme à risque dans un contexte moderne de programmation fonctionnelle. La configuration adoptée impose plusieurs contraintes fondamentales :
+
+\begin{itemize}
+\item Immuabilité et pureté fonctionnelle : L'interdiction de var (\texttt{noVars}) et de l'instruction return (\texttt{noReturns}) garantit l'usage de variables immuables et le respect du principe de pureté ;
+\item Sécurité et robustesse : L'interdiction de null (\texttt{noNulls}), d'opérations dangereuses de casting comme \texttt{asInstanceOf} et \texttt{isInstanceOf}, ainsi que de \texttt{finalize()} (méthode de nettoyage non déterministe) renforce la sécurité et minimise les risques d'exceptions à l'exécution ;
+\item Performance et propreté : L'activation des règles \texttt{RemoveUnused} et \texttt{OrganizeImports} permet un nettoyage automatique des dépendances et un regroupement logique des \texttt{imports}, réduisant ainsi l'encombrement du code source.
+\end{itemize}
+
+
+\subsection{Scalafmt : Cohérence et lisibilité du style}
+
+Scalafmt est le formateur de code dédié à la standardisation du style visuel, assurant qu'une base de code conserve la même apparence quel que soit le développeur. Notre configuration utilise le dialecte Scala 2.12 et introduit plusieurs règles pour optimiser la lisibilité.
+
+Le choix de fixer la limite de longueur de ligne à 80 caractères dans Scalafmt s'appuie sur des considérations pratiques et de lisibilité bien établies. Selon la documentation officielle de Scalafmt \cite{scalafmtConfigHtml}, 80 caractères correspondent parfaitement à l'affichage sur un écran d'ordinateur portable partagé en deux (split screen) avec une résolution classique, et sont également compatibles avec la vue mobile GitHub qui limite l'affichage à cette largeur. Cette longueur standard favorise la lisibilité du code, évite les défilements horizontaux gênants, et facilite la révision du code sur différents supports. De plus, la documentation conseille de préférer une réfactorisation du code plutôt que d'augmenter cette limite au-delà de 100 caractères, ce qui souligne l'importance de maintenir des lignes concises pour la clarté du code \cite{scalafmtConfigMd}\cite{scalafmtConfigHtml}.
+
+Cette pratique est également cohérente avec les principes de \textit{Clean Code} de Robert C. Martin, qui recommande de privilégier des lignes courtes pour améliorer la lisibilité et la compréhension du code. Bien qu'il ne donne pas de chiffre exact, il insiste sur la simplicité, la clarté, et la réduction de la complexité visuelle dans le code source. En limitant la longueur des lignes à 80 caractères, on respecte donc ces bonnes pratiques universelles, qui sont particulièrement pertinentes dans un langage expressif et flexible comme Scala, où la lisibilité est clef pour la maintenance et la collaboration \cite{martin2008cleancode}.
+
+Ainsi, en choisissant 80 caractères dans Scalafmt, on aligne la configuration technique avec des standards reconnus qui favorisent une propreté de code, une lisibilité optimale tout en garantissant une maintenabilité sur divers environnements : élément fondamental dans le développement agile et collaboratif moderne. Les règles de réécriture automatiques (\texttt{RedundantBraces}, \texttt{RedundantParens}, \texttt{SortImports}) complètent cet objectif en éliminant le bruit syntaxique inutile.
+
+\newpage
+
+\section{Conclusion}
+
+L'objectif de ce travail était de développer et d'évaluer des modèles capable de prédire les retards d'avions à partir de données opérationnelles et météorologiques. Dans cette optique, nous avons exploité les travaux de \cite{belcastro2016flightdelays}, qui mettent en lumière l'importance d'une jointure spatio-temporelle fine entre données de vols et observations météorologiques. Cette approche a été adaptée et renforcée dans notre \textit{pipeline}, permettant de combiner de manière cohérente les mesures issues des aéroports d'origine et de destination avec plusieurs horizons temporels d'historique météorologiques.
+
+Les analyses menées sur l'ensemble du jeu de données montrent des performances significatives et stables, avec des AUC dépassant 0.87 et des AUC PR avoisinant 0.89 pour les meilleures configurations. Les résultats mettent clairement en évidence l'impact des fenêtres temporelles météorologiques : les fenêtres étendues (5 - 7 heures) offrent un équilibre optimal entre précision et rappel, tandis que les fenêtres trop courtes limitent l'accès à l'information météorologique pertinente. Ces observations s'alignent parfaitement avec la montée progressive, dans les \textit{features importances}, des variables météorologiques telles que la vitesse du vent, l'humidité, etc.
+
+Le choix du seuil de retard influence également fortement les performances. Les seuils intermédiaires (30 à 60 minutes) apparaissent comme les plus adaptés pour capter la dynamique réelle des retards : ils maximisent l’AUC et l’AUC PR tout en préservant une bonne stabilité entre précision et rappel. À l'inverse, un seuil trop faible dilue l'information utile, tandis qu'un seuil trop élevé améliore le rappel au détriment de la précision.
+
+Les \textit{features importances} confirment par ailleurs la robustesse structurelle du modèle : les identifiants d'aéroports et de compagnies demeurent les variables dominantes, rappelant que la topologie du trafic aérien joue un rôle déterminant dans la formation des retards. Par ailleurs, les différences de qualité opérationnelle des compagnies influent également : certaines compagnies ayant une probabilité de retard accrue par rapport à d'autres qui sont systématiquement à l'heure. Cependant, lorsque l'analyse est étendue à deux années complètes, les variables temporelles (notamment \textit{month\_idx}) et les variables météorologiques fines gagnent en importance, révélant l'effet combiné de la saisonnalité et de la variabilité atmosphérique.
+
+Pour conclure, ce travail démontre que la prédiction des retards aériens bénéficie fortement de l'intégration spatio-temporelle enrichie des données météo ainsi que d'une configuration soigneusement calibrée des fenêtres temporelles et du seuil de retard. La combinaison du \textit{dataset} D2, d'une fenêtre météo de 7 heures à l'origine et à la destination, et d'un seuil intermédiaire, constitue la configuration la plus performante et la plus robuste.
+
+\newpage
+
+\appendix
+
+\section{Définitions formelles : précision, rappel AUC ROC et AUC PR}
+
+\begin{definition}[Précision]
+La précision mesure la proportion d'instances réellement positives parmi celles prédites comme positives :
+\begin{equation}
+    \mathrm{Precision} = \frac{TP}{TP + FP}.
+\end{equation}
+\end{definition}
+
+\begin{definition}[Rappel]
+Le rappel mesure la proportion d'instances positives correctement identifiées :
+\begin{equation}
+    \mathrm{Recall} = \frac{TP}{TP + FN}.
+\end{equation}
+\end{definition}
+
+\begin{definition}[AUC ROC]
+L'\textit{Area Under the Receiver Operating Characteristic Curve} (AUC ROC) constitue une mesure synthétique de la capacité d'un modèle de classification binaire à distinguer correctement les deux classes, indépendamment du seuil de décision utilisé. La courbe ROC représente l'évolution du \textit{taux de vrais positifs} (True Positive Rate, TPR) en fonction du \textit{taux de faux positifs} (False Positive Rate, FPR) pour l'ensemble des seuils possibles appliqués à la probabilité prédite.
+
+Les quantités TPR et FPR sont définies à partir des éléments suivants : 
+\[
+TP : \text{vrais positifs}, \quad FP : \text{faux positifs}, \quad TN : \text{vrais négatifs}, \quad FN : \text{faux négatifs}.
+\]
+Elles s'écrivent :
+\begin{equation}
+    \mathrm{TPR} = \frac{TP}{TP + FN},
+\end{equation}
+\begin{equation}
+    \mathrm{FPR} = \frac{FP}{FP + TN}.
+\end{equation}
+
+En faisant varier le seuil de classification $\tau \in [0,1]$, on génère une famille de couples $\big(\mathrm{FPR}(\tau), \mathrm{TPR}(\tau)\big)$ constituant la courbe ROC. L'AUC ROC correspond alors à l'aire sous cette courbe et peut être exprimée comme une intégrale définie :
+\begin{equation}
+    \mathrm{AUC\text{-}ROC}
+    = \int_{0}^{1} \mathrm{TPR}(\mathrm{FPR}) \, d(\mathrm{FPR}).
+\end{equation}
+
+Dans un contexte empirique, l'intégrale est approchée à partir d'un ensemble discret de seuils $\{\tau_1, \dots, \tau_n\}$, donnant une somme de trapèzes :
+\begin{equation}
+    \mathrm{AUC\text{-}ROC} 
+    \approx \sum_{i=1}^{n-1}
+    \left( \mathrm{TPR}_{i+1} + \mathrm{TPR}_{i} \right)
+    \frac{\mathrm{FPR}_{i+1} - \mathrm{FPR}_{i}}{2},
+\end{equation}
+où les points sont ordonnés par taux de faux positifs croissant.
+
+Une valeur d'AUC ROC égale à 0.5 traduit l'absence de pouvoir discriminant (équivalent à un tirage aléatoire), tandis qu'une valeur proche de 1 indique une excellente capacité de séparation entre les classes. Cette mesure présente l'avantage d'être indépendante du seuil de classification, ce qui permet de comparer objectivement différents modèles ou différentes configurations, même lorsque les distributions de probabilités prédites diffèrent fortement.
+
+Dans le cadre de la prédiction des retards aériens, l'AUC ROC permet d'évaluer la capacité du modèle à distinguer les vols susceptibles d'être en retard de ceux qui ne le seront pas, quelle que soit la valeur du seuil utilisée pour déclarer un retard. Cette propriété est particulièrement pertinente dans un contexte où plusieurs seuils de retard (\textit{th}) sont étudiés, et où le choix opérationnel de ce seuil peut varier selon les besoins (tolérance aux faux positifs, importance de détecter les retards majeurs, etc.). De même, l'AUC ROC constitue un outil robuste pour comparer l'impact des différentes fenêtres temporelles d'intégration des données météorologiques, ou pour analyser les écarts de performance entre les différents jeux de données considérés.
+
+Ainsi, l'AUC ROC a été utilisée comme métrique centrale dans l'analyse des expériences, car elle permet :
+\begin{itemize}
+\item de comparer objectivement les modèles obtenus pour différents seuils de retard ;
+\item d'évaluer l'effet des paramètres météorologiques (\textit{originHours}, \textit{destHours}) sur la capacité discriminante du modèle ;
+\item de mesurer la qualité des modèles sur les différents jeux de données (D1 à D4), indépendamment du déséquilibre potentiel des classes ;
+\item de sélectionner les configurations offrant le meilleur compromis entre richesse de l'information et bruit introduit.
+\end{itemize}
+\end{definition}
+
+\begin{definition}[AUC PR]
+L'\textit{Area Under the Precision–Recall Curve} (AUC PR) constitue une mesure synthétique de la performance d'un modèle de classification binaire, centrée sur la qualité de la prédiction de la classe positive. La courbe précision–rappel représente l'évolution de la \textit{précision} en fonction du \textit{rappel} pour l'ensemble des seuils possibles appliqués à la probabilité prédite. L'AUC PR correspond à l'aire sous cette courbe et fournit une indication directe de la capacité du modèle à identifier correctement les exemples positifs, tout en limitant le nombre de faux positifs.
+
+La précision (ou \textit{positive predictive value}) exprime la proportion d'instances réellement positives parmi celles prédites positives, tandis que le rappel (ou \textit{true positive rate}) mesure la proportion d'instances positives correctement identifiées par le modèle. L'AUC PR est particulièrement informative dans les situations où les classes sont fortement déséquilibrées : contrairement à la courbe ROC, la courbe précision–rappel n'est pas influencée par le grand nombre de vrais négatifs et reflète plus fidèlement la capacité du modèle à détecter la classe minoritaire.
+
+\begin{equation}
+    \mathrm{AUC\text{-}PR} = 
+    \int_{0}^{1} \mathrm{Precision}(\mathrm{Recall}) \, d(\mathrm{Recall}).
+\end{equation}
+
+Dans le cadre empirique d'un ensemble fini de seuils $\{\tau_1, \tau_2, \dots, \tau_n\}$, l'aire est généralement approchée par une somme de trapèzes ou segments :
+\begin{equation}
+    \mathrm{AUC\text{-}PR} \approx 
+    \sum_{i=1}^{n-1} 
+    \mathrm{Precision}_i \cdot 
+    \left( \mathrm{Recall}_i - \mathrm{Recall}_{i+1} \right),
+\end{equation}
+où les points sont ordonnés par rappel décroissant. Cette approximation est utilisée dans la plupart des bibliothèques de calcul appliquées à l'apprentissage automatique.
+
+Dans le contexte de la prédiction des retards aériens, où la proportion de vols effectivement en retard dépend à la fois du seuil choisi (\textit{th}) et du jeu de données considéré, l'AUC PR constitue une métrique adaptée pour évaluer la pertinence du modèle lorsque l'intérêt se porte spécifiquement sur la détection de retards. Elle permet notamment :
+\begin{itemize}
+\item d'évaluer la capacité du modèle à identifier les vols réellement en retard sans générer un nombre excessif d'alertes erronées ;
+\item de comparer l'efficacité des modèles pour différents seuils de retard, en particulier ceux correspondant à des retards importants où la classe positive devient rare ;
+\item d'analyser l'impact des fenêtres temporelles météo intégrées dans le modèle sur la qualité des prédictions de retards ;
+\item de compléter utilement l'analyse fournie par l'AUC ROC, en apportant un éclairage spécifique au comportement du modèle sur la classe positive.
+\end{itemize}
+
+Ainsi, l'AUC PR constitue une métrique centrale dans l'analyse des expériences, notamment pour les configurations où la priorité opérationnelle consiste à identifier le plus efficacement possible les retards réels, tout en maîtrisant la proportion de fausses alertes.
+\end{definition}
+
+Dans la continuité, la précision et le rappel sont deux métriques fondamentales pour l'évaluation des modèles de classification binaire, particulièrement adaptées à l'analyse de la classe positive. Elles sont définies à partir des quantités suivantes :
+\begin{itemize}
+    \item $TP$ : nombre de vrais positifs (instances positives correctement prédites) ;
+    \item $FP$ : nombre de faux positifs (instances négatives prédites comme positives) ;
+    \item $FN$ : nombre de faux négatifs (instances positives non détectées).
+\end{itemize}
+
+\newpage
+
+
+\section{Configurations d'hygiène de Code}
+Pour une transparence complète et une réplicabilité optimale du projet, les configurations complètes des outils d'hygiène de code sont détaillées ci-dessous.
+
+\subsection{Configuration Scalafix (\texttt{.scalafix.conf})}
+Le fichier \texttt{.scalafix.conf} définit les règles de refactorisation et les syntaxes interdites.
+
+\begin{lstlisting}[
+    language={},                   % ignore la coloration par langage
+    basicstyle=\ttfamily\small,   % texte simple
+    keywordstyle=\ttfamily\small, % annule coloration keywords
+    identifierstyle=\ttfamily\small,
+    commentstyle=\ttfamily\small, % annule coloration commentaires
+    stringstyle=\ttfamily\small,  % annule coloration chaînes
+    emphstyle=\ttfamily\small,
+    caption=Configuration des regles Scalafix (\texttt{.scalafix.conf}), 
+    label=lst:scalafix_conf
+]
+rules = [
+  RemoveUnused,           # Supprime les imports inutiles et les valeurs non utilisees
+  DisableSyntax,          # Interdit certaines syntaxes Scala "a risque"
+  OrganizeImports         # Trie et regroupe les imports intelligemment
+]
+
+# --- Parametres de RemoveUnused ---
+RemoveUnused {
+  imports = true
+  privates = false
+  locals = false
+}
+
+# --- Parametres de DisableSyntax ---
+DisableSyntax {
+  noVars = true           # interdit var
+  noReturns = true        # interdit return
+  noNulls = true          # interdit null
+  noAsInstanceOf = true   # interdit asInstanceOf
+  noIsInstanceOf = true   # interdit isInstanceOf
+  noFinalize = true       # interdit finalize()
+  noWhileLoops = false    # autorise (utile pour Spark)
+  noJavaConverters = true # previent l'usage de .asJava / .asScala
+}
+
+# --- Parametres d'organisation des imports ---
+OrganizeImports {
+  groupedImports = Merge
+  removeUnused = true
+  expandRelative = true
+  groupExplicitlyImportedImplicitsSeparately = false
+  coalesceToWildcardImportThreshold = 5
+}
+\end{lstlisting}
+
+\subsection{Configuration Scalafmt (\texttt{.scalafmt.conf})}
+Le fichier \texttt{.scalafmt.conf} régit le formatage visuel du code, notamment la limite de 80 caractères (\texttt{maxColumn = 80}).
+
+\begin{lstlisting}[
+    language={},                   % ignore la coloration par langage
+    basicstyle=\ttfamily\small,   % texte simple
+    keywordstyle=\ttfamily\small, % annule coloration keywords
+    identifierstyle=\ttfamily\small,
+    commentstyle=\ttfamily\small, % annule coloration commentaires
+    stringstyle=\ttfamily\small,  % annule coloration chaînes
+    emphstyle=\ttfamily\small,
+    caption=Configuration des regles Scalafmt (\texttt{.scalafmt.conf}), 
+    label=lst:scalafmt.conf
+]
+version = 3.7.3
+
+# ===========================
+# General
+# ===========================
+runner.dialect = scala212
+maxColumn = 80
+continuationIndent.callSite = 2
+continuationIndent.defnSite = 2
+align.preset = more
+spaces.inParentheses = false
+spaces.beforeContextBoundColon = false
+runner.fatalWarnings = true
+runner.ignoreWarnings = false
+
+# ===========================
+# Reecritures automatiques
+# ===========================
+rewrite.rules = [
+  RedundantBraces,
+  RedundantParens,
+  SortImports
+]
+
+# ===========================
+# Imports et parentheses pendantes
+# ===========================
+importSelectors = singleLine
+danglingParentheses {
+  callSite = true
+  defnSite = true
+}
+
+# ===========================
+# Newlines et selecteurs
+# ===========================
+newlines.beforeCurlyLambdaParams = never
+includeCurlyBraceInSelectChains = false
+
+# ===========================
+# Docstrings et strips
+# ===========================
+docstrings.style = Asterisk
+assumeStandardLibraryStripMargin = true
+
+# ===========================
+# Infix a eviter
+# ===========================
+rewrite.neverInfix.excludeFilters = [
+  "until",
+  "to",
+  "by"
+]
+\end{lstlisting}
+
+\newpage
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{bibliography} 
+
+\end{document}

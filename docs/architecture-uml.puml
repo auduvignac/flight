@@ -1,0 +1,347 @@
+@startuml Flight Delay Prediction - Class Diagram
+
+' ================================================================================
+' Main Package
+' ================================================================================
+package "com.emiasd.flight" {
+  class Main {
+    +logger: Logger
+    +main(args: Array[String]): Unit
+    +runPipeline(cfg: AppConfig): Unit
+    +runBronze(spark: SparkSession, paths: IOPaths): Unit
+    +runSilver(spark: SparkSession, paths: IOPaths): Unit
+    +runGold(spark: SparkSession, paths: IOPaths, cfg: AppConfig): Unit
+    +runDiagnostics(spark: SparkSession, paths: IOPaths, cfg: AppConfig): Unit
+    +runModeling(spark: SparkSession, paths: IOPaths, cfg: AppConfig): Unit
+  }
+}
+
+' ================================================================================
+' Config Package
+' ================================================================================
+package "com.emiasd.flight.config" {
+  class AppConfig {
+    +env: Environment
+    +deltaBase: Option[String]
+    +inFlightsDir: String
+    +inWeatherDir: String
+    +inMapping: String
+    +hInFlightsDir: String
+    +hInWeatherDir: String
+    +hInMapping: String
+    +analysisDir: String
+    +deltaBronzeBase: String
+    +deltaSilverBase: String
+    +deltaGoldBase: String
+    +hanalysisDir: String
+    +hDeltaBronzeBase: String
+    +hDeltaSilverBase: String
+    +hDeltaGoldBase: String
+    +monthsF: Seq[String]
+    +monthsW: Seq[String]
+    +missingnessThreshold: Double
+    +sparkMaster: String
+    +sparkAppName: String
+    +sparkSqlExtensions: String
+    +sparkSqlCatalog: String
+    +sparkConfs: Map[String, String]
+    +stage: String
+    +ds: Option[String]
+    +th: Option[Int]
+    +originHours: Option[Int]
+    +destHours: Option[Int]
+    +tag: Option[String]
+  }
+
+  object AppConfig {
+    +logger: Logger
+    +load(): AppConfig
+    +logConfig(cfg: AppConfig): Unit
+    -envOf(s: String): Environment
+    -getSeq(c: Config, path: String): Seq[String]
+    -getSparkConfs(sparkCfg: Config): Map[String, String]
+  }
+
+  interface Environment <<sealed trait>>
+  
+  class "Environment.Local" as EnvLocal {
+  }
+  
+  class "Environment.Hadoop" as EnvHadoop {
+  }
+
+  object Environment {
+    +fromString(s: String): Environment
+  }
+}
+
+' ================================================================================
+' Spark Package
+' ================================================================================
+package "com.emiasd.flight.spark" {
+  class IOPaths {
+    +flightsInputs: Seq[String]
+    +weatherInputs: Seq[String]
+    +mapping: String
+    +analysisDir: String
+    +bronzeFlights: String
+    +bronzeWeather: String
+    +silverFlights: String
+    +silverWeatherFiltered: String
+    +goldJT: String
+  }
+
+  object PathResolver {
+    +resolve(cfg: AppConfig): IOPaths
+    -computeEffectiveDeltaBase(cfg: AppConfig): String
+    -stripSuffix(path: String, suffix: String): String
+    -inputPaths(cfg: AppConfig): (String, String, String)
+    -analysisPath(cfg: AppConfig): String
+  }
+
+  object SparkBuilder
+}
+
+' ================================================================================
+' IO Package
+' ================================================================================
+package "com.emiasd.flight.io" {
+  object Readers {
+    +exists(spark: SparkSession, path: String): Boolean
+    +readCsv(spark: SparkSession, paths: Seq[String], ...): DataFrame
+    +readTxt(spark: SparkSession, paths: Seq[String], ...): DataFrame
+    +readDelta(spark: SparkSession, path: String): DataFrame
+  }
+
+  object Writers {
+    +writeDelta(df: DataFrame, path: String, partitionBy: Seq[String], ...): Unit
+    +mkdirSmart(spark: SparkSession, path: String): Unit
+  }
+
+  object Schemas {
+    +flightsSelected: Array[String]
+    +weatherColumns: Array[String]
+  }
+}
+
+' ================================================================================
+' Bronze Package
+' ================================================================================
+package "com.emiasd.flight.bronze" {
+  object FlightsBronze {
+    +readAndEnrich(spark: SparkSession, flightInputs: Seq[String], wbanTzPath: String): DataFrame
+  }
+
+  object WeatherBronze {
+    +readAndEnrich(spark: SparkSession, weatherInputs: Seq[String]): DataFrame
+  }
+}
+
+' ================================================================================
+' Silver Package
+' ================================================================================
+package "com.emiasd.flight.silver" {
+  object CleaningPlans {
+    +cleanFlights(flightsBronze: DataFrame): DataFrame
+  }
+
+  object WeatherSlim {
+    +enrichWithUTC(spark: SparkSession, weatherBronze: DataFrame, mapping: String): DataFrame
+  }
+
+  object MappingWBAN
+  object WeatherUtcFilter
+}
+
+' ================================================================================
+' Join Package
+' ================================================================================
+package "com.emiasd.flight.join" {
+  object BuildJT {
+    +buildJT(flights: DataFrame, weather: DataFrame, thMinutes: Int): DataFrame
+  }
+
+  object FlightsEnriched {
+    +build(flightsPrepared: DataFrame): DataFrame
+  }
+
+  object WxJoinHelpers
+}
+
+' ================================================================================
+' Targets Package
+' ================================================================================
+package "com.emiasd.flight.targets" {
+  object TargetBatch {
+    +buildKeysForThresholds(jt: DataFrame, ths: Seq[Int], tau: Double, sampleSeed: Long): DataFrame
+    +materializeAll(jt: DataFrame, keysAll: DataFrame, includeLightCols: Boolean): DataFrame
+  }
+
+  object TargetBuilder {
+    +buildKeysOnly(jt: DataFrame, th: Int, tau: Double, sampleSeed: Long, ...): Map[String, DataFrame]
+  }
+}
+
+' ================================================================================
+' ML Package
+' ================================================================================
+package "com.emiasd.flight.ml" {
+  class ExperimentConfig {
+    +ds: String
+    +th: Int
+    +originHours: Int
+    +destHours: Int
+    +tag: String
+  }
+
+  object FeatureBuilder {
+    +prepareDataset(spark: SparkSession, targetsPath: String, ds: String, th: Int, ...): (DataFrame, DataFrame, Seq[String])
+  }
+
+  class "FeatureBuilder.FeatureConfig" as FeatureConfig {
+    +labelCol: String
+    +testFraction: Double
+    +seed: Long
+  }
+
+  object ModelingPipeline {
+    +trainAndEvaluate(spark: SparkSession, trainDF: DataFrame, testDF: DataFrame, ...): Unit
+  }
+}
+
+' ================================================================================
+' Analysis Package
+' ================================================================================
+package "com.emiasd.flight.analysis" {
+  object BronzeAnalysis {
+    +analyzeFlights(df: DataFrame, outputDir: String): Unit
+    +analyzeWeather(df: DataFrame, outputDir: String): Unit
+  }
+
+  object SilverAnalysis {
+    +analyzeFlights(df: DataFrame, outputDir: String): Unit
+  }
+
+  object TargetsInspection {
+    +inspectSlice(spark: SparkSession, targetsPath: String, dsValue: String, thValue: Int, n: Int): Unit
+  }
+
+  object WeatherFeatureDiagnostics {
+    +runDiagnostics(spark: SparkSession, goldJT: String, ...): Unit
+  }
+
+  object BronzeWeatherCheck
+  object TargetRatioAnalysis
+}
+
+' ================================================================================
+' Util Package
+' ================================================================================
+package "com.emiasd.flight.util" {
+  object DFUtils {
+    +parseLocal(date: Column, time: Column): Column
+    +addMinutes(ts: Column, minutes: Column): Column
+  }
+
+  trait Logging {
+    +logger: Logger
+  }
+
+  object SparkSchemaUtils {
+    +hasPath(schema: StructType, path: String): Boolean
+  }
+}
+
+' ================================================================================
+' Relationships - Main Dependencies
+' ================================================================================
+Main ..> AppConfig : uses
+Main ..> IOPaths : uses
+Main ..> PathResolver : uses
+Main ..> FlightsBronze : uses
+Main ..> WeatherBronze : uses
+Main ..> CleaningPlans : uses
+Main ..> WeatherSlim : uses
+Main ..> FlightsEnriched : uses
+Main ..> BuildJT : uses
+Main ..> TargetBatch : uses
+Main ..> FeatureBuilder : uses
+Main ..> ModelingPipeline : uses
+Main ..> BronzeAnalysis : uses
+Main ..> SilverAnalysis : uses
+Main ..> TargetsInspection : uses
+Main ..> WeatherFeatureDiagnostics : uses
+Main ..> Readers : uses
+Main ..> Writers : uses
+
+' ================================================================================
+' Relationships - Config
+' ================================================================================
+AppConfig --> Environment : has
+Environment <|-- EnvLocal : extends
+Environment <|-- EnvHadoop : extends
+PathResolver ..> AppConfig : uses
+PathResolver ..> IOPaths : creates
+
+' ================================================================================
+' Relationships - Bronze Layer
+' ================================================================================
+FlightsBronze ..> Readers : uses
+FlightsBronze ..> Schemas : uses
+FlightsBronze ..> DFUtils : uses
+WeatherBronze ..> Readers : uses
+
+' ================================================================================
+' Relationships - Silver Layer
+' ================================================================================
+CleaningPlans ..> DFUtils : uses
+WeatherSlim ..> Readers : uses
+
+' ================================================================================
+' Relationships - Join Layer
+' ================================================================================
+BuildJT ..> WxJoinHelpers : uses
+FlightsEnriched ..> DFUtils : uses
+
+' ================================================================================
+' Relationships - Targets Layer
+' ================================================================================
+TargetBatch ..> TargetBuilder : uses
+TargetBatch ..> SparkSchemaUtils : uses
+
+' ================================================================================
+' Relationships - ML Layer
+' ================================================================================
+ModelingPipeline ..> ExperimentConfig : uses
+FeatureBuilder ..> FeatureConfig : uses
+Main ..> ExperimentConfig : creates
+
+' ================================================================================
+' Notes
+' ================================================================================
+note top of Main
+  Main entry point for the ETL pipeline
+  Orchestrates Bronze → Silver → Gold → ML
+end note
+
+note top of AppConfig
+  Configuration holder loaded from
+  application.conf or external file
+end note
+
+note top of IOPaths
+  Resolved paths for inputs/outputs
+  based on environment (Local/Hadoop)
+end note
+
+note top of TargetBatch
+  Generates balanced datasets (D1, D2, D3, D4)
+  for multiple thresholds in a single pass
+end note
+
+note top of ExperimentConfig
+  Defines a single ML experiment with
+  dataset, threshold, and weather window parameters
+end note
+
+@enduml

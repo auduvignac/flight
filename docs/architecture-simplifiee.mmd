@@ -1,0 +1,47 @@
+classDiagram
+
+%% Architecture minimale, exhaustive et lisible
+
+class Main
+class AppConfig
+class IOPaths
+class PathResolver
+
+class FlightsBronze
+class WeatherBronze
+
+class CleaningPlans
+class WeatherSlim
+
+class BuildJT
+
+class TargetBatch
+
+class FeatureBuilder
+class ModelingPipeline
+
+class BronzeAnalysis
+class SilverAnalysis
+class WeatherFeatureDiagnostics
+
+%% Relations essentielles (pipeline)
+Main --> AppConfig
+Main --> IOPaths
+Main --> PathResolver
+
+Main --> FlightsBronze
+Main --> WeatherBronze
+
+Main --> CleaningPlans
+Main --> WeatherSlim
+
+Main --> BuildJT
+
+Main --> TargetBatch
+
+Main --> FeatureBuilder
+Main --> ModelingPipeline
+
+Main --> BronzeAnalysis
+Main --> SilverAnalysis
+Main --> WeatherFeatureDiagnostics
